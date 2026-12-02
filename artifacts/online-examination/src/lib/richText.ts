@@ -32,22 +32,22 @@ function escapeHtml(value: string): string {
 /** Inline markup: `code`, **bold**, *italic*, [link](https://…), ![alt](https://…). */
 function renderInline(escaped: string): string {
   return escaped
-    .replace(/!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/g, (_match, alt: string, url: string) => {
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_match, alt: string, url: string) => {
       const src = resolveQuestionImage(url) ?? url;
-      return `<img src="${src}" alt="${alt}" />`;
+      return \`<img src="\${src}" alt="\${alt}" />\`;
     })
-    // Older question banks often store `[image](url)` as a link rather than Markdown image syntax.
-    .replace(/\\[image\\]\\(([^)\\s]+)\\)/gi, (_match, url: string) => {
+    // Older question banks often store \`[image](url)\` as a link rather than Markdown image syntax.
+    .replace(/\[image\]\(([^)\s]+)\)/gi, (_match, url: string) => {
       const src = resolveQuestionImage(url) ?? url;
-      return `<img src="${src}" alt="Question image" />`;
+      return \`<img src="\${src}" alt="Question image" />\`;
     })
     .replace(
-      /\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g,
+      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
     )
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')
-    .replace(/\\*([^*\\n]+)\\*/g, '<em>$1</em>');
+    .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
 }
 
 function renderTableRow(row: string, header: boolean): string {
