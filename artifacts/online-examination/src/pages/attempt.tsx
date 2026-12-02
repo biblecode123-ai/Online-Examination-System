@@ -1089,7 +1089,7 @@ export function ExamAttempt() {
                   />
                 </div>
               )}
-              <h1>{question.question_text}</h1>
+              <div className="question-rich" data-testid={`attempt-question-text-${question.id}`} dangerouslySetInnerHTML={{ __html: renderRichText(question.question_text) }} />
 
               <AnswerField
                 question={question}
@@ -1526,7 +1526,7 @@ function AnswerField({
               onClick={() => toggleOption(option.id)}
             >
               <span className="option-mark">{selected && <Check size={15} />}</span>
-              <span>{option.option_text}</span>
+              <span className="answer-option-rich" dangerouslySetInnerHTML={{ __html: renderRichText(option.option_text) }} />
             </button>
           );
         })}
