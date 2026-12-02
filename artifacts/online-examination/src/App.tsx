@@ -316,6 +316,11 @@ function RouterRoot() {
 
   useEffect(() => {
     if (status === 'anonymous' && location !== '/login') setLocation('/login');
+    // Older teacher-created exam links used the admin URL. Preserve those links
+    // by moving teachers to the canonical teacher-owned route.
+    if (status === 'authenticated' && user?.role_slug === 'teacher' && /^\\/admin\\/exams\\/\\d+$/.test(location)) {
+      setLocation(location.replace('/admin/exams/', '/teacher/exams/'));
+    }
     if (status === 'authenticated') {
       const role = user?.role_slug;
       if (location === '/login') {
@@ -349,6 +354,9 @@ function RouterRoot() {
   const isAdmin = role === 'admin';
   const isTeacher = role === 'teacher';
   const isStudent = role === 'student';
+
+  // Avoid flashing the student 404 while a legacy teacher URL is canonicalized.
+  if (isTeacher && /^\\/admin\\/exams\\/\\d+$/.test(location)) return <LoadingSplash />;
 
   // Admin routes
   if (isAdmin && location.startsWith('/admin')) {
