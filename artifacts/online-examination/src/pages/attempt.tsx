@@ -1600,7 +1600,7 @@ function AnswerField({
             onClick={() => onChange({ option_id: option.id, text: undefined })}
           >
             <span className="option-mark">{selected && <Check size={15} />}</span>
-            <span>{option.option_text}</span>
+            <span className="answer-option-rich" dangerouslySetInnerHTML={{ __html: renderRichText(option.option_text) }} />
           </button>
         );
       })}
