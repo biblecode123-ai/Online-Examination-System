@@ -360,7 +360,7 @@ export function PreviewTab({ exam }: { exam: AdminRealExam }) {
                 </div>
               )}
 
-              <p className="q-text">{question.question_text}</p>
+              <div className="q-text q-rich" data-testid={`preview-question-text-${question.id}`} dangerouslySetInnerHTML={{ __html: renderRichText(question.question_text) }} />
               {imageSrc && (
                 <img src={imageSrc} alt="" className="q-image" loading="lazy" />
               )}
@@ -376,7 +376,7 @@ export function PreviewTab({ exam }: { exam: AdminRealExam }) {
                       data-testid={`preview-option-${option.id}`}
                     >
                       <span className="option-letter">{LETTERS[optionIndex] ?? optionIndex + 1}</span>
-                      {option.option_text}
+                      <span className="q-rich" dangerouslySetInnerHTML={{ __html: renderRichText(option.option_text) }} />
                       {showKey && option.is_correct && <strong className="correct-tag">correct</strong>}
                     </li>
                   ))}
