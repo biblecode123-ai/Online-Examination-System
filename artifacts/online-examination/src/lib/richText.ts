@@ -14,6 +14,7 @@
  * material) skips the markdown pass and is sanitised directly.
  */
 import { sanitizeHtml } from './sanitize';
+import { resolveQuestionImage } from './api';
 
 const HTML_LIKE = /<[a-z][^>]*>/i;
 
@@ -31,14 +32,22 @@ function escapeHtml(value: string): string {
 /** Inline markup: `code`, **bold**, *italic*, [link](https://…), ![alt](https://…). */
 function renderInline(escaped: string): string {
   return escaped
-    .replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '<img src="$2" alt="$1" />')
+    .replace(/!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/g, (_match, alt: string, url: string) => {
+      const src = resolveQuestionImage(url) ?? url;
+      return `<img src="${src}" alt="${alt}" />`;
+    })
+    // Older question banks often store `[image](url)` as a link rather than Markdown image syntax.
+    .replace(/\\[image\\]\\(([^)\\s]+)\\)/gi, (_match, url: string) => {
+      const src = resolveQuestionImage(url) ?? url;
+      return `<img src="${src}" alt="Question image" />`;
+    })
     .replace(
-      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      /\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
     )
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')
+    .replace(/\\*([^*\\n]+)\\*/g, '<em>$1</em>');
 }
 
 function renderTableRow(row: string, header: boolean): string {
@@ -178,7 +187,8 @@ function markdownToHtml(text: string): string {
  * Returns '' for empty content, so callers can guard with a plain truthiness check.
  */
 export function renderRichText(source: string | null | undefined): string {
-  const text = (source ?? '').trim();
+  // Some imported question banks contain literal escaped line breaks (\\n) instead of real newlines.
+  const text = (source ?? '').replace(/\\\\r\\\\n|\\\\n|\\\\r/g, '\n').trim();
   if (!text) return '';
   const html = HTML_LIKE.test(text) ? text : markdownToHtml(text);
   return sanitizeHtml(html);
