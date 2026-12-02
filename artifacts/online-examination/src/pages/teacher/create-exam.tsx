@@ -49,10 +49,11 @@ export function TeacherCreateExam() {
         exam_password: data.exam_password,
         description: data.description || undefined,
       }),
-    onSuccess: (exam) => {
-      queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
-      // Navigate to the new exam's detail page
-      navigate(`/admin/exams/${exam.id}`);
+    onSuccess: async (exam) => {
+      // The teacher dashboard and exam detail views share this query key.
+      await queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
+      // Teachers must stay in the teacher route tree; /admin/* is admin-only.
+      navigate(`/teacher/exams/${exam.id}`);
     },
     onError: (err: unknown) => {
       if (err instanceof ApiError && err.errors) {
@@ -99,8 +100,8 @@ export function TeacherCreateExam() {
   return (
     <div className="page">
       <div className="page-header">
-        <Link href="/admin/exams" className="button button-secondary">
-          <ArrowLeft size={16} /> Back to Exams
+        <Link href="/teacher" className="button button-secondary">
+          <ArrowLeft size={16} /> Back to My Exams
         </Link>
         <h1>Create Real Exam</h1>
         <p>Create a new teacher-controlled examination. The exam will be saved as a draft.</p>
