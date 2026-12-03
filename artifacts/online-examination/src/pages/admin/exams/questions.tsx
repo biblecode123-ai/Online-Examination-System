@@ -6,6 +6,7 @@ import {
   BookOpen,
   Copy,
   Download,
+  FileUp,
   ListPlus,
   Pencil,
   Plus,
@@ -28,6 +29,7 @@ import {
   questionTotalMarks,
 } from './logic';
 import { MatchingBoard } from './preview';
+import { DocxImportDialog } from './docx-import';
 import type { AdminQuestionRow, AdminRealExam } from '../../../lib/types';
 
 interface OptionDraft {
@@ -1600,6 +1602,7 @@ export function QuestionsTab({ exam }: { exam: AdminRealExam }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<{ kind: 'add' | 'edit'; question?: AdminQuestionRow } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [docxOpen, setDocxOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminQuestionRow | null>(null);
   const [passagesOpen, setPassagesOpen] = useState(false);
 
@@ -1708,6 +1711,16 @@ export function QuestionsTab({ exam }: { exam: AdminRealExam }) {
             data-testid="button-seed-simulation"
           >
             <ListPlus size={14} /> {seedMutation.isPending ? 'Seeding…' : 'Seed Examples A–F'}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setDocxOpen(true)}
+            disabled={locked}
+            data-testid="button-import-docx"
+            title="Upload a Word document, review the extracted questions, then import them"
+          >
+            <FileUp size={15} /> Import from Word
           </button>
           <button
             type="button"
@@ -1884,6 +1897,7 @@ export function QuestionsTab({ exam }: { exam: AdminRealExam }) {
         />
       )}
       {importOpen && <ImportDialog exam={exam} onClose={() => setImportOpen(false)} />}
+      {docxOpen && <DocxImportDialog exam={exam} onClose={() => setDocxOpen(false)} />}
       <ConfirmDialog
         open={deleting !== null}
         title="Delete this question?"

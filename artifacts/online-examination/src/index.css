@@ -1535,31 +1535,6 @@ select:focus-visible {
   justify-content: flex-end;
 }
 
-.forgot-button {
-  border: 0;
-  background: transparent;
-  padding: 4px 0;
-  color: var(--brand-primary);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.forgot-button:hover {
-  text-decoration: underline;
-}
-
-.forgot-notice {
-  padding: 10px 12px;
-  margin-top: 10px;
-  border-radius: var(--radius-sm);
-  background: var(--brand-primary-light);
-  color: var(--brand-primary-active);
-  font-size: 13px;
-  line-height: 1.5;
-  border: 1px solid rgba(89, 79, 182, 0.2);
-}
-
 .login-form > .button {
   width: 100%;
   margin-top: 26px;
@@ -4494,6 +4469,193 @@ table.table {
   grid-column: span 2;
 }
 
+/* Global exam security policy (admin settings) */
+.policy-list {
+  display: grid;
+}
+
+.policy-presets {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.policy-presets-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.policy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.policy-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.policy-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.policy-copy small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.policy-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--brand-primary);
+  cursor: pointer;
+}
+
+.policy-watermark {
+  margin-top: 18px;
+}
+
+.policy-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.policy-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.policy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 52ch;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.policy-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.policy-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Read-only rendering of an exam's policy (exam detail page) */
+.policy-row-readonly {
+  cursor: default;
+}
+
+.policy-value {
+  flex-shrink: 0;
+  min-width: 46px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.policy-value-on {
+  border-color: var(--success);
+  background: var(--success-background);
+  color: var(--success);
+}
+
+.policy-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.policy-facts small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.policy-facts strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.policy-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-sm);
+  background: var(--success-background);
+  font-size: 13px;
+}
+
+.policy-result svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--success);
+}
+
+.policy-result strong {
+  display: block;
+  color: var(--text-primary);
+}
+
+.policy-result small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+.policy-result-warning {
+  border-color: var(--warning);
+  background: var(--warning-background);
+}
+
+.policy-result-warning svg {
+  color: var(--warning);
+}
+
 /* Dialog (exam management) */
 .dialog-head {
   display: flex;
@@ -7096,3 +7258,573 @@ td[data-testid^="row-marks-"] .marks-flag-mark {
 }
 .question-rich p:first-child, .q-rich p:first-child { margin-top: 0; }
 .question-rich p:last-child, .q-rich p:last-child { margin-bottom: 0; }
+
+/* ===========================================================================
+   DOCX question import
+   =========================================================================== */
+
+.dialog-xwide {
+  width: min(1120px, 100%);
+}
+
+.docx-dialog-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.docx-dropzone-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  margin-bottom: 16px;
+}
+
+.docx-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.docx-dropzone > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.docx-dropzone strong {
+  font-size: 14px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docx-dropzone small {
+  font-size: 12px;
+}
+
+.docx-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.docx-dropzone-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.docx-history {
+  margin-top: 8px;
+}
+
+.docx-history h4 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.docx-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.docx-history-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.docx-history-list li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.docx-history-list strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docx-history-list small {
+  font-size: 12px;
+}
+
+.docx-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.docx-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.docx-tile strong {
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+.docx-tile small {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.docx-tile-green {
+  border-color: rgba(21, 128, 61, 0.3);
+  background: var(--success-background);
+}
+
+.docx-tile-green strong {
+  color: var(--success);
+}
+
+.docx-tile-amber {
+  border-color: rgba(180, 83, 9, 0.3);
+  background: var(--warning-background);
+}
+
+.docx-tile-amber strong {
+  color: var(--warning);
+}
+
+.docx-tile-red {
+  border-color: rgba(185, 28, 28, 0.3);
+  background: var(--error-background);
+}
+
+.docx-tile-red strong {
+  color: var(--error);
+}
+
+.docx-source-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.docx-source-line > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.docx-callout {
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 13px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.docx-callout strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.docx-callout ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.docx-callout-green {
+  border-color: rgba(21, 128, 61, 0.3);
+  background: var(--success-background);
+  color: var(--success);
+}
+
+.docx-callout-amber {
+  border-color: rgba(180, 83, 9, 0.3);
+  background: var(--warning-background);
+  color: var(--warning);
+}
+
+.docx-callout-red {
+  border-color: rgba(185, 28, 28, 0.3);
+  background: var(--error-background);
+  color: var(--error);
+}
+
+.docx-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.docx-toolbar .text-muted {
+  font-size: 13px;
+}
+
+.docx-review-list {
+  display: grid;
+  gap: 12px;
+}
+
+.docx-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 14px;
+}
+
+.docx-card-selected {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 1px var(--brand-primary-light) inset;
+}
+
+.docx-card-muted {
+  opacity: 0.72;
+}
+
+.docx-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.docx-card-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.docx-card-number {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--brand-primary-light);
+  color: var(--brand-primary-active);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.docx-card-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.docx-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.docx-type-badge,
+.docx-meta-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.docx-type-badge {
+  background: var(--brand-primary-light);
+  color: var(--brand-primary-active);
+  border-color: rgba(89, 79, 182, 0.25);
+}
+
+.docx-card-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.docx-card-actions {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.docx-problems {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-background);
+  color: var(--warning);
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.docx-problems li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.docx-passage {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--brand-primary);
+  background: var(--surface-muted);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.docx-passage p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.docx-images {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.docx-images figure {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  max-width: 220px;
+}
+
+.docx-images img {
+  max-height: 140px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.docx-images figcaption {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.docx-image-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--warning);
+  background: var(--warning-background);
+}
+
+.docx-options {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.docx-options li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.docx-option-correct {
+  background: var(--success-background);
+  color: var(--success);
+  font-weight: 600;
+}
+
+.docx-option-label {
+  font-weight: 700;
+  min-width: 16px;
+}
+
+.docx-matching {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.docx-matching ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.docx-matching p {
+  margin: 4px 0 0;
+}
+
+.docx-answer,
+.docx-explanation {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.docx-editor {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: grid;
+  gap: 12px;
+}
+
+.docx-field {
+  display: grid;
+  gap: 4px;
+}
+
+.docx-field > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.docx-field input,
+.docx-field textarea,
+.docx-field select {
+  width: 100%;
+}
+
+.docx-editor-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.docx-matching-editor {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.docx-editor-options {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.docx-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.docx-option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.docx-option-row input[type='text'],
+.docx-option-row input:not([type]) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.docx-option-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.docx-editor-images {
+  display: grid;
+  gap: 8px;
+}
+
+.docx-editor-image {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.docx-editor-image img {
+  max-height: 64px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.docx-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.docx-actions-note {
+  font-size: 12px;
+  margin-right: auto;
+}
+
+@media (max-width: 720px) {
+  .docx-dropzone-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docx-dropzone-actions {
+    justify-content: flex-start;
+  }
+
+  .docx-matching {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docx-actions-note {
+    display: none;
+  }
+}

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminExamApi } from '../../../lib/endpoints';
+import { createExamWithSecurityPolicy } from '../../../lib/examSecurity';
 import { ApiError } from '../../../lib/api';
 import { ErrorBox, LoadingBlock, PageTitle } from '../../../components/shell';
 
@@ -50,7 +51,7 @@ export function AdminExamCreate() {
 
   const deptQuery = useQuery({
     queryKey: ['admin-exams', 'departments'],
-    queryFn: ({ signal }) => adminExamApi.departments(signal),
+    queryFn: ({ signal }) => adminExamApi.exitExamDepartments(signal),
     staleTime: 5 * 60_000,
   });
 
@@ -133,7 +134,8 @@ export function AdminExamCreate() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const exam = await adminExamApi.createExam({
+      // Inherits the global policy from /admin/settings at creation time.
+      const exam = await createExamWithSecurityPolicy({
         exam_title: title.trim(),
         description: description.trim() || null,
         instructions: instructions.trim() || null,

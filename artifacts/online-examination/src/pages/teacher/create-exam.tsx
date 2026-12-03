@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminExamApi } from '../../lib/endpoints';
+import { createExamWithSecurityPolicy } from '../../lib/examSecurity';
 import { ApiError } from '../../lib/api';
 import { Save, ArrowLeft } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
@@ -24,7 +25,7 @@ export function TeacherCreateExam() {
   // Load departments from the backend (never hardcode)
   const deptQuery = useQuery({
     queryKey: ['departments'],
-    queryFn: ({ signal }) => adminExamApi.departments(signal),
+    queryFn: ({ signal }) => adminExamApi.exitExamDepartments(signal),
     staleTime: 5 * 60_000,
   });
 
@@ -41,7 +42,8 @@ export function TeacherCreateExam() {
 
   const createExamMutation = useMutation({
     mutationFn: (data: typeof formData) =>
-      adminExamApi.createExam({
+      // Inherits the global policy from /admin/settings at creation time.
+      createExamWithSecurityPolicy({
         exam_title: data.exam_title,
         department_id: data.department_id ?? undefined,
         total_time: data.total_time,

@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminExamApi } from '../../lib/endpoints';
 import { ApiError } from '../../lib/api';
 import {
+  RouteUnavailable,
+  isRouteMissing,
+  routeUnavailableMessage,
+} from '../../components/route-unavailable';
+import {
   Users,
   UserPlus,
   Trash2,
@@ -33,7 +38,7 @@ export function TeacherAssignments() {
   // 2. Fetch departments
   const deptsQuery = useQuery({
     queryKey: ['departments'],
-    queryFn: ({ signal }) => adminExamApi.departments(signal),
+    queryFn: ({ signal }) => adminExamApi.exitExamDepartments(signal),
     staleTime: 5 * 60_000,
   });
 
@@ -78,37 +83,56 @@ export function TeacherAssignments() {
   const isExamStarted = Boolean(selectedExam?.started_at && selectedExam.started_at !== 'null');
 
   // Mutations
+  // The exam is carried in the mutation variables, so a message about a failed
+  // assignment always names the exam the request was actually sent for, even
+  // if the member switched exams while it was in flight.
   const assignMutation = useMutation({
-    mutationFn: (ids: number[]) => {
-      if (!selectedExamId) throw new Error('No exam selected');
-      return adminExamApi.assignStudents(selectedExamId, ids);
-    },
-    onSuccess: (res) => {
+    mutationFn: (vars: { examId: number; studentIds: number[] }) =>
+      adminExamApi.assignStudents(vars.examId, vars.studentIds),
+    onSuccess: (res, vars) => {
       setSelectedStudentIds(new Set());
       setActionMessage({
         type: 'success',
         text: `Assigned ${res.assigned.length} student(s) successfully.${res.skipped?.length ? ` (${res.skipped.length} skipped)` : ''}`,
       });
-      queryClient.invalidateQueries({ queryKey: ['admin-exam-assigned', selectedExamId] });
+      queryClient.invalidateQueries({ queryKey: ['admin-exam-assigned', vars.examId] });
       queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, vars: { examId: number; studentIds: number[] }) => {
+      if (isRouteMissing(err)) {
+        setActionMessage({
+          type: 'error',
+          text: routeUnavailableMessage(
+            'POST',
+            `/v1/teacher/real-exams/${vars.examId}/students`,
+          ),
+        });
+        return;
+      }
       const msg = err instanceof ApiError ? err.message : 'Failed to assign students.';
       setActionMessage({ type: 'error', text: msg });
     },
   });
 
   const unassignMutation = useMutation({
-    mutationFn: (studentId: number) => {
-      if (!selectedExamId) throw new Error('No exam selected');
-      return adminExamApi.unassignStudent(selectedExamId, studentId);
-    },
-    onSuccess: () => {
+    mutationFn: (vars: { examId: number; studentId: number }) =>
+      adminExamApi.unassignStudent(vars.examId, vars.studentId),
+    onSuccess: (_res, vars) => {
       setActionMessage({ type: 'success', text: 'Student unassigned successfully.' });
-      queryClient.invalidateQueries({ queryKey: ['admin-exam-assigned', selectedExamId] });
+      queryClient.invalidateQueries({ queryKey: ['admin-exam-assigned', vars.examId] });
       queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, vars: { examId: number; studentId: number }) => {
+      if (isRouteMissing(err)) {
+        setActionMessage({
+          type: 'error',
+          text: routeUnavailableMessage(
+            'DELETE',
+            `/v1/teacher/real-exams/${vars.examId}/students/${vars.studentId}`,
+          ),
+        });
+        return;
+      }
       const msg = err instanceof ApiError ? err.message : 'Failed to unassign student.';
       setActionMessage({ type: 'error', text: msg });
     },
@@ -135,9 +159,9 @@ export function TeacherAssignments() {
   };
 
   const handleAssignSelected = () => {
-    if (selectedStudentIds.size === 0) return;
+    if (selectedStudentIds.size === 0 || !selectedExamId) return;
     setActionMessage(null);
-    assignMutation.mutate(Array.from(selectedStudentIds));
+    assignMutation.mutate({ examId: selectedExamId, studentIds: Array.from(selectedStudentIds) });
   };
 
   return (
@@ -146,6 +170,21 @@ export function TeacherAssignments() {
         <h1>Student Assignments</h1>
         <p>Assign eligible students from target departments to your Real Exams</p>
       </div>
+
+      {(examsQuery.isError || deptsQuery.isError) && (
+        <div style={{ marginBottom: '1.25rem' }}>
+          {isRouteMissing(examsQuery.error) ? (
+            <RouteUnavailable method="GET" endpoint="/v1/teacher/real-exams" note="so your exams cannot be listed" />
+          ) : isRouteMissing(deptsQuery.error) ? (
+            <RouteUnavailable method="GET" endpoint="/v1/departments/list-all" note="so departments cannot be listed" />
+          ) : (
+            <div className="notice-banner notice-danger">
+              <AlertCircle size={18} />
+              <span>Could not load exams or departments. Please retry.</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {actionMessage && (
         <div className={`notice-banner ${actionMessage.type === 'error' ? 'notice-danger' : 'notice-success'}`} style={{ marginBottom: '1.25rem' }}>
@@ -267,6 +306,24 @@ export function TeacherAssignments() {
 
               {deptStudentsQuery.isLoading ? (
                 <div style={{ textAlign: 'center', padding: '2rem' }}>Loading eligible students...</div>
+              ) : deptStudentsQuery.isError ? (
+                isRouteMissing(deptStudentsQuery.error) ? (
+                  <RouteUnavailable
+                    method="GET"
+                    endpoint={`/v1/teacher/departments/${activeDeptId}/students`}
+                    note="so the eligible candidate list cannot be loaded"
+                  />
+                ) : (
+                  <div className="notice-banner notice-danger">
+                    <AlertCircle size={18} />
+                    <span>
+                      Could not load department students:{' '}
+                      {deptStudentsQuery.error instanceof ApiError
+                        ? deptStudentsQuery.error.message
+                        : 'unknown error.'}
+                    </span>
+                  </div>
+                )
               ) : candidateStudents.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                   {search ? 'No matching candidates found.' : 'All students in this department are already assigned or none exist.'}
@@ -337,6 +394,24 @@ export function TeacherAssignments() {
             <div className="card-body">
               {assignedQuery.isLoading ? (
                 <div style={{ textAlign: 'center', padding: '2rem' }}>Loading assigned students...</div>
+              ) : assignedQuery.isError ? (
+                isRouteMissing(assignedQuery.error) ? (
+                  <RouteUnavailable
+                    method="GET"
+                    endpoint={`/v1/teacher/real-exams/${selectedExamId}/students`}
+                    note="so the assigned student list cannot be loaded"
+                  />
+                ) : (
+                  <div className="notice-banner notice-danger">
+                    <AlertCircle size={18} />
+                    <span>
+                      Could not load assigned students:{' '}
+                      {assignedQuery.error instanceof ApiError
+                        ? assignedQuery.error.message
+                        : 'unknown error.'}
+                    </span>
+                  </div>
+                )
               ) : assignedList.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                   No students currently assigned to this examination.
@@ -369,8 +444,8 @@ export function TeacherAssignments() {
                         title={isExamStarted ? 'Cannot remove: exam has started' : 'Unassign student'}
                         onClick={() => {
                           const studentName = row.student?.name || `Student #${row.student_id}`;
-                          if (window.confirm(`Unassign ${studentName} from this examination?`)) {
-                            unassignMutation.mutate(row.student_id);
+                          if (selectedExamId && window.confirm(`Unassign ${studentName} from this examination?`)) {
+                            unassignMutation.mutate({ examId: selectedExamId, studentId: row.student_id });
                           }
                         }}
                         style={{ opacity: isExamStarted ? 0.4 : 1, cursor: isExamStarted ? 'not-allowed' : 'pointer' }}

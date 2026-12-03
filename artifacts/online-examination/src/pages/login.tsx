@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CircleAlert, Eye, EyeOff, GraduationCap, Loader2, ShieldCheck } from 'lucide-react';
-import { ApiError, apiRequest } from '../lib/api';
+import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { authApi } from '../lib/endpoints';
 
@@ -12,8 +12,6 @@ export function Login() {
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [forgotState, setForgotState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
-  const [forgotMessage, setForgotMessage] = useState('');
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -67,35 +65,6 @@ export function Login() {
       }
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  async function onForgot() {
-    if (forgotState === 'sending' || !email.trim()) {
-      if (!email.trim()) {
-        setForgotState('error');
-        setForgotMessage('Enter your account email address first.');
-      }
-      return;
-    }
-    setForgotState('sending');
-    try {
-      await apiRequest('/v1/forgot-password', {
-        method: 'POST',
-        body: { email: email.trim() },
-        skipAuth: true,
-      });
-      setForgotState('sent');
-      setForgotMessage(
-        'If an account exists for this address, a password reset link has been sent.',
-      );
-    } catch (err) {
-      setForgotState('error');
-      setForgotMessage(
-        err instanceof ApiError && err.isRateLimited
-          ? 'Too many reset requests. Please try again later.'
-          : 'Password reset could not be requested right now. Contact your institution if you need help.',
-      );
     }
   }
 
@@ -186,22 +155,6 @@ export function Login() {
           {capsLockOn && (
             <div className="capslock-hint" role="status">
               Caps Lock is on
-            </div>
-          )}
-
-          <div className="login-links login-links-end">
-            <button
-              type="button"
-              className="forgot-button"
-              data-testid="button-forgot-password"
-              onClick={() => void onForgot()}
-            >
-              Forgot password?
-            </button>
-          </div>
-          {forgotMessage && (
-            <div className="forgot-notice" role="status" data-testid="forgot-notice">
-              {forgotMessage}
             </div>
           )}
 

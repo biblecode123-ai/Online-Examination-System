@@ -14,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { AdminSettings } from './pages/admin/settings';
-import { Link, Route, Switch, useLocation } from 'wouter';
+import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
 import { AuthProvider, useAuth } from './lib/auth';
 import { initials } from './lib/format';
 import { useNotifications } from './lib/queries';
@@ -183,12 +183,16 @@ function HeaderProfileMenu({ onLogout }: { onLogout: () => void }) {
 }
 
 function NotFound() {
+  const { user } = useAuth();
+  const role = user?.role_slug;
+  const home = role === 'admin' ? '/admin' : role === 'teacher' ? '/teacher' : '/dashboard';
+
   return (
     <div className="not-found">
       <div className="empty-symbol">404</div>
       <h1>Page not found</h1>
-      <p>The page you are looking for is not available in this student portal.</p>
-      <Link href="/dashboard" className="button button-primary" data-testid="link-not-found-home">
+      <p>The page you are looking for does not exist or has been moved.</p>
+      <Link href={home} className="button button-primary" data-testid="link-not-found-home">
         Back to overview
       </Link>
     </div>
@@ -357,6 +361,25 @@ function RouterRoot() {
 
   // Avoid flashing the student 404 while a legacy teacher URL is canonicalized.
   if (isTeacher && /^\/admin\/exams\/\d+$/.test(location)) return <LoadingSplash />;
+
+  /**
+   * A member who opens another role's area — a teacher following an
+   * `/admin/exams/123` link, or a student opening `/teacher` — used to fall
+   * through to the generic "page not found" screen, which reads as though the
+   * exam had been deleted. Send them to their own home instead.
+   */
+  const roleHome = isAdmin ? '/admin' : isTeacher ? '/teacher' : isStudent ? '/dashboard' : null;
+  const inOtherRoleArea =
+    (isAdmin && location.startsWith('/teacher')) ||
+    (isTeacher && location.startsWith('/admin')) ||
+    (isStudent && (location.startsWith('/admin') || location.startsWith('/teacher')));
+
+  // A teacher's legacy `/admin/exams/123` link is canonicalized above, so it
+  // must not be redirected to the teacher home and lose the exam.
+  const canonicalizingTeacherExam = isTeacher && /^\/admin\/exams\/\d+$/.test(location);
+  if (roleHome && inOtherRoleArea && !canonicalizingTeacherExam) {
+    return <Redirect to={roleHome} />;
+  }
 
   // Admin routes
   if (isAdmin && location.startsWith('/admin')) {

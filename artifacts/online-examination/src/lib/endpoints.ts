@@ -548,15 +548,47 @@ export const adminApi = {
     name: string;
     email: string;
     password: string;
+    password_confirmation?: string;
     role: string;
     telegram_username?: string;
     department_id?: number;
   }): Promise<User> {
-    const envelope = await apiRequest<Envelope<{ user: User }>>('/v1/admin/users', {
-      method: 'POST',
-      body: data,
-    });
-    return unwrap(envelope, 'Could not create user.').user;
+    const payload = {
+      name: data.name.trim(),
+      email: data.email.trim().toLowerCase(),
+      password: data.password,
+      password_confirmation: data.password_confirmation ?? data.password,
+      role: data.role,
+      ...(data.telegram_username?.trim() ? { telegram_username: data.telegram_username.trim() } : {}),
+      ...(data.department_id ? { department_id: data.department_id } : {}),
+    };
+    const body = await apiRequest<unknown>('/v1/admin/users', { method: 'POST', body: payload });
+
+    const root = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    if (root.success === false) {
+      throw new ApiError(
+        typeof root.message === 'string' && root.message ? root.message : 'Could not create user.',
+        400,
+        'http',
+        undefined,
+        root.errors as Record<string, string[]> | undefined,
+        body,
+      );
+    }
+
+    // The backend has returned both `{data: {user}}` and `{data: user}` shapes;
+    // accept either (plus a bare user) so a successful create is never reported
+    // as a parse failure.
+    const record = (root.data ?? root) as Record<string, unknown>;
+    const user = (record.user ?? record) as User | undefined;
+    if (!user || typeof user !== 'object' || user.id === undefined) {
+      throw new ApiError(
+        'This account was created, but the server response could not be read. Refresh the list to confirm.',
+        502,
+        'parse',
+      );
+    }
+    return user;
   },
 
   /** PUT /admin/users/{id} — update a user. */
@@ -1274,6 +1306,46 @@ function unwrapPage<T>(envelope: Envelope<LaravelPaginator<T>> | null, fallback:
   };
 }
 
+/** Exam category slug whose departments may sit an official examination. */
+const EXIT_EXAM_CATEGORY_SLUG = 'exit-exam';
+
+/** Resolved slug → id lookups; the category list is reference data. */
+const examCategoryIdCache = new Map<string, number>();
+
+/**
+ * Resolve an exam category id from its slug via the public categories
+ * endpoint. Returns null when the category cannot be resolved so callers fall
+ * back to the unrestricted list instead of showing an empty picker.
+ */
+async function resolveExamCategoryId(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  const cached = examCategoryIdCache.get(slug);
+  if (cached !== undefined) return cached;
+
+  try {
+    const envelope = await apiRequest<
+      Envelope<{ id: number; name: string; slug?: string | null }[]>
+    >('/v1/exam-categories', { query: { per_page: 100 }, signal });
+    const rows = envelope?.data ?? [];
+    const normalise = (value: unknown) =>
+      String(value ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+    const match =
+      rows.find((category) => normalise(category.slug) === slug) ??
+      rows.find((category) => normalise(category.name) === slug);
+    if (!match) return null;
+
+    const id = Number(match.id);
+    if (!Number.isFinite(id)) return null;
+
+    examCategoryIdCache.set(slug, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 export const adminExamApi = {
   /**
    * GET /v1/teacher/real-exams — the admin passes the teacher-ownership
@@ -1327,6 +1399,45 @@ export const adminExamApi = {
       if (page >= (body?.meta?.pagination?.total_pages ?? 1)) break;
     }
     return meta;
+  },
+
+  /**
+   * The whole exam catalogue (legacy/imported exams included) with just the
+   * fields needed to attribute exams to departments. Real Exams are not in
+   * here on every server build, so callers merge both sources and de-duplicate
+   * by exam id.
+   */
+  async examCatalogue(signal?: AbortSignal): Promise<
+    {
+      id: number;
+      exam_title?: string | null;
+      department_id?: number | null;
+      questions_count?: number;
+      category?: { id?: number; name?: string | null; slug?: string | null } | null;
+    }[]
+  > {
+    const rows: {
+      id: number;
+      exam_title?: string | null;
+      department_id?: number | null;
+      questions_count?: number;
+      category?: { id?: number; name?: string | null; slug?: string | null } | null;
+    }[] = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const body = await apiRequest<{
+        data?: {
+          id: number;
+          exam_title?: string | null;
+          department_id?: number | null;
+          questions_count?: number;
+          category?: { id?: number; name?: string | null; slug?: string | null } | null;
+        }[];
+      }>('/v1/content/exams', { query: { page, per_page: 100 }, signal });
+      const pageRows = body?.data ?? [];
+      rows.push(...pageRows);
+      if (pageRows.length < 100) break;
+    }
+    return rows;
   },
 
   /** GET /v1/teacher/real-exams/{id} — full decorate incl. assigned_students. */
@@ -1559,8 +1670,25 @@ export const adminExamApi = {
     return unwrap(envelope, 'Could not save the exam instructions.');
   },
 
-  /** GET /v1/departments/list-all or /v1/departments — reference list for filters and pickers. Fetches all departments. */
-  async departments(signal?: AbortSignal): Promise<{ id: number; name: string; college?: string | null; abbreviation?: string | null }[]> {
+  /**
+   * GET /v1/departments/list-all or /v1/departments — reference list for
+   * filters and pickers.
+   *
+   * `options.examCategorySlug` narrows the result to departments filed under
+   * that exam category. The backend ignores `?exam_category_id=` (verified
+   * live: the param returns all 165 rows), so the narrowing happens here on
+   * the raw rows, which still carry `exam_category_id`.
+   */
+  async departments(
+    signal?: AbortSignal,
+    options: { examCategorySlug?: string | null } = {},
+  ): Promise<{ id: number; name: string; college?: string | null; abbreviation?: string | null }[]> {
+    const categoryId = options.examCategorySlug
+      ? await resolveExamCategoryId(options.examCategorySlug, signal)
+      : null;
+    const matchesCategory = (raw: any) =>
+      categoryId === null || Number(raw?.exam_category_id) === categoryId;
+
     const normalizeRow = (
       raw: any,
       collegeLookup?: Map<number, { name: string; abbreviation?: string | null }>
@@ -1618,7 +1746,7 @@ export const adminExamApi = {
 
       if (envelope && Array.isArray(envelope.data) && envelope.data.length > 0) {
         return envelope.data
-          .filter((d) => d && d.id)
+          .filter((d) => d && d.id && matchesCategory(d))
           .map((d) => normalizeRow(d, collegeLookup))
           .sort((a, b) => a.name.localeCompare(b.name));
       }
@@ -1660,7 +1788,7 @@ export const adminExamApi = {
       }
 
       for (const row of pageItems) {
-        if (!row || !row.id) continue;
+        if (!row || !row.id || !matchesCategory(row)) continue;
         const id = Number(row.id);
         if (!seen.has(id)) {
           seen.add(id);
@@ -1672,6 +1800,17 @@ export const adminExamApi = {
     }
 
     return items.sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  /**
+   * Departments eligible for an official examination: only those filed under
+   * the Exit Exam category. Every exam-targeting picker uses this; user
+   * management keeps the unrestricted `departments()` list.
+   */
+  async exitExamDepartments(
+    signal?: AbortSignal,
+  ): Promise<{ id: number; name: string; college?: string | null; abbreviation?: string | null }[]> {
+    return this.departments(signal, { examCategorySlug: EXIT_EXAM_CATEGORY_SLUG });
   },
 
   /** GET /v1/exam-categories — the Real Exam category is fetched, never hardcoded. */
@@ -1737,5 +1876,236 @@ export const adminExamApi = {
    */
   async deleteExam(id: number): Promise<void> {
     await apiRequest(`/v1/exams/${id}`, { method: 'DELETE' });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// DOCX question import
+// ---------------------------------------------------------------------------
+
+export interface DocxImageDraft {
+  source: string | null;
+  filename?: string | null;
+  caption?: string | null;
+  alt?: string | null;
+  exists: boolean;
+  preview_url?: string | null;
+}
+
+export interface DocxOptionDraft {
+  label: string;
+  text: string;
+  is_correct: boolean;
+}
+
+export interface DocxProblem {
+  code: string;
+  message: string;
+}
+
+export interface DocxQuestionDraft {
+  position: number;
+  source_number?: number | null;
+  reference?: string | null;
+  question_type: string;
+  question_text: string;
+  options: DocxOptionDraft[];
+  answer?: string | null;
+  blank_answers?: string[];
+  explanation?: string | null;
+  expected_answer?: string | null;
+  points: number;
+  difficulty?: string | null;
+  section?: { title: string } | null;
+  passage?: {
+    key: string;
+    title?: string | null;
+    instruction?: string | null;
+    content: string;
+    images: DocxImageDraft[];
+    confirmed?: boolean;
+  } | null;
+  matching?: {
+    column_a: string[];
+    column_b: string[];
+    pairs: { left: number; right: string }[];
+  };
+  images: DocxImageDraft[];
+  tables?: unknown[];
+  problems?: DocxProblem[];
+}
+
+export interface DocxDraftRow {
+  id: number;
+  position: number;
+  status: 'draft' | 'skipped' | 'imported' | 'failed';
+  question_id: number | null;
+  error: string | null;
+  imported_at?: string | null;
+  problems: DocxProblem[];
+  payload: DocxQuestionDraft;
+  can_import: boolean;
+}
+
+export interface DocxImportStats {
+  detected?: number;
+  valid?: number;
+  needs_review?: number;
+  missing_answers?: number;
+  invalid_structures?: number;
+  possible_duplicates?: number;
+  missing_media?: number;
+  total_points?: number;
+  passages?: number;
+  sections?: number;
+  images?: number;
+  tables?: number;
+  imported?: number;
+  remaining?: number;
+  by_type?: Record<string, number>;
+  [key: string]: number | Record<string, number> | undefined;
+}
+
+export interface DocxImportRow {
+  id: number;
+  exam_id: number;
+  exam_title?: string | null;
+  uploaded_by?: { id: number; name: string } | null;
+  original_filename: string;
+  size: number;
+  status: 'uploaded' | 'extracted' | 'importing' | 'imported' | 'partial' | 'failed';
+  stats: DocxImportStats | null;
+  warnings: string[];
+  error: string | null;
+  repeat_upload?: boolean;
+  created_at?: string | null;
+  imported_at?: string | null;
+  settings?: Record<string, unknown> | null;
+  questions?: DocxDraftRow[];
+}
+
+export interface DocxImportRunResult {
+  import: DocxImportRow;
+  report: {
+    imported: { id: number; question_id: number; position: number }[];
+    skipped: { id: number; reason: string }[];
+    failed: { id: number; reason: string; problems?: string[] }[];
+  };
+  summary: {
+    detected: number;
+    imported: number;
+    skipped: number;
+    failed: number;
+    remaining: number;
+  };
+}
+
+export const docxImportApi = {
+  /** POST /v1/teacher/real-exams/{id}/docx-imports — upload and extract. */
+  async upload(
+    examId: number,
+    file: File,
+    options: { force?: boolean; create_sections?: boolean; topic_id?: number | null } = {},
+  ): Promise<DocxImportRow> {
+    const form = new FormData();
+    form.append('file', file);
+    if (options.force) form.append('force', '1');
+    if (options.create_sections !== undefined) form.append('create_sections', options.create_sections ? '1' : '0');
+    if (options.topic_id) form.append('topic_id', String(options.topic_id));
+
+    const envelope = await apiRequest<Envelope<DocxImportRow>>(
+      `/v1/teacher/real-exams/${examId}/docx-imports`,
+      { method: 'POST', body: form, timeoutMs: 180_000 },
+    );
+    return unwrap(envelope, 'Could not read the uploaded document.');
+  },
+
+  /** GET /v1/teacher/real-exams/{id}/docx-imports — upload history. */
+  async history(
+    examId: number,
+    signal?: AbortSignal,
+  ): Promise<Pick<DocxImportRow, 'id' | 'original_filename' | 'size' | 'status' | 'stats' | 'error' | 'created_at' | 'imported_at'>[]> {
+    const envelope = await apiRequest<Envelope<{ items: DocxImportRow[] }>>(
+      `/v1/teacher/real-exams/${examId}/docx-imports`,
+      { signal },
+    );
+    return unwrap(envelope, 'Could not load the import history.').items ?? [];
+  },
+
+  /** GET /v1/teacher/docx-imports/{id} — import with its reviewable drafts. */
+  async show(id: number, signal?: AbortSignal): Promise<DocxImportRow> {
+    const envelope = await apiRequest<Envelope<DocxImportRow>>(`/v1/teacher/docx-imports/${id}`, {
+      signal,
+    });
+    return unwrap(envelope, 'Could not load the extracted questions.');
+  },
+
+  /** POST /v1/teacher/docx-imports/{id}/extract — retry extraction. */
+  async extract(id: number): Promise<DocxImportRow> {
+    const envelope = await apiRequest<Envelope<DocxImportRow>>(
+      `/v1/teacher/docx-imports/${id}/extract`,
+      { method: 'POST', body: {}, timeoutMs: 180_000 },
+    );
+    return unwrap(envelope, 'Could not read the document again.');
+  },
+
+  /** PATCH /v1/teacher/docx-imports/{id}/questions/{questionId} — edit a draft. */
+  async updateDraft(
+    importId: number,
+    draftId: number,
+    changes: Partial<DocxQuestionDraft>,
+  ): Promise<DocxDraftRow> {
+    const envelope = await apiRequest<Envelope<DocxDraftRow>>(
+      `/v1/teacher/docx-imports/${importId}/questions/${draftId}`,
+      { method: 'PATCH', body: changes },
+    );
+    return unwrap(envelope, 'Could not save the question changes.');
+  },
+
+  /** POST .../questions/{questionId}/{skip|restore}. */
+  async setSkipped(
+    importId: number,
+    draftId: number,
+    skipped: boolean,
+  ): Promise<DocxDraftRow> {
+    const envelope = await apiRequest<Envelope<DocxDraftRow>>(
+      `/v1/teacher/docx-imports/${importId}/questions/${draftId}/${skipped ? 'skip' : 'restore'}`,
+      { method: 'POST', body: {} },
+    );
+    return unwrap(envelope, skipped ? 'Could not skip the question.' : 'Could not restore the question.');
+  },
+
+  /** POST /v1/teacher/docx-imports/{id}/import — write the approved drafts. */
+  async run(
+    id: number,
+    options: { question_ids?: number[]; approve?: boolean; create_sections?: boolean } = {},
+  ): Promise<DocxImportRunResult> {
+    const envelope = await apiRequest<Envelope<DocxImportRunResult>>(
+      `/v1/teacher/docx-imports/${id}/import`,
+      { method: 'POST', body: options, timeoutMs: 300_000 },
+    );
+    return unwrap(envelope, 'The questions could not be imported.');
+  },
+
+  /** DELETE /v1/teacher/docx-imports/{id} — remove an unimported upload. */
+  async remove(id: number): Promise<void> {
+    await apiRequest(`/v1/teacher/docx-imports/${id}`, { method: 'DELETE' });
+  },
+
+  /** GET /v1/teacher/docx-imports/template — the official Word template. */
+  async template(): Promise<Blob> {
+    const blob = await apiBlob('/v1/teacher/docx-imports/template');
+    // When the route is missing the server answers with the SPA fallback: 200
+    // text/html. Treating that as the template would hand the member an HTML
+    // file named *.docx, so report the missing endpoint instead.
+    const type = (blob.type || '').toLowerCase();
+    if (type.includes('text/html') || type.includes('json')) {
+      throw new ApiError(
+        'The server does not implement GET /v1/teacher/docx-imports/template.',
+        404,
+        'http',
+      );
+    }
+    return blob;
   },
 };

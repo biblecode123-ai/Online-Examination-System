@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearch } from 'wouter';
 import {
+  AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   Eye,
+  Info,
   KeyRound,
   ListChecks,
   RotateCcw,
@@ -16,6 +19,12 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import { adminExamApi, type AdminExamLifecycleAction } from '../../../lib/endpoints';
+import {
+  SECURITY_FLAGS,
+  compareExamSecurityPolicy,
+  effectiveExamSecuritySettings,
+  readExamSecuritySettings,
+} from '../../../lib/examSecurity';
 import { ApiError } from '../../../lib/api';
 import {
   ConfirmDialog,
@@ -41,7 +50,7 @@ import { QuestionsTab } from './questions';
 import { AssignTab } from './assign';
 import { ResultsTab } from './results';
 import { PreviewTab } from './preview';
-import type { AdminRealExam, AdminRealExamSettings } from '../../../lib/types';
+import type { AdminRealExam } from '../../../lib/types';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: <Settings2 size={15} /> },
@@ -52,15 +61,6 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
-
-const SETTINGS_BOOLS: { key: keyof AdminRealExamSettings; label: string }[] = [
-  { key: 'fullscreen_required', label: 'Require fullscreen' },
-  { key: 'tab_switch_detection', label: 'Detect tab switching' },
-  { key: 'copy_paste_detection', label: 'Block copy & paste' },
-  { key: 'right_click_detection', label: 'Block right click' },
-  { key: 'multiple_tab_detection', label: 'Detect multiple tabs' },
-  { key: 'watermark_enabled', label: 'Watermark with student identity' },
-];
 
 function fieldError(error: unknown, ...fields: string[]): string | undefined {
   if (!(error instanceof ApiError) || !error.errors) return undefined;
@@ -77,8 +77,22 @@ function fieldError(error: unknown, ...fields: string[]): string | undefined {
 
 function OverviewTab({ exam }: { exam: AdminRealExam }) {
   const queryClient = useQueryClient();
+  const [currentPath] = useLocation();
+  const isTeacher = currentPath.startsWith('/teacher');
+
+  const securityPolicy = useMemo(
+    () => effectiveExamSecuritySettings(exam.settings),
+    [exam.settings],
+  );
+
+  // The policy the console currently holds in Settings, compared with what
+  // this exam actually enforces.
+  const globalPolicy = useMemo(() => readExamSecuritySettings(), []);
+  const policyDifferences = useMemo(
+    () => compareExamSecurityPolicy(exam.settings, globalPolicy),
+    [exam.settings, globalPolicy],
+  );
   const locked = Boolean(exam.started_at && exam.started_at !== 'null');
-  const completed = examPhase(exam) === 'completed';
 
   const [title, setTitle] = useState(exam.exam_title);
   const [description, setDescription] = useState(exam.description ?? '');
@@ -86,12 +100,11 @@ function OverviewTab({ exam }: { exam: AdminRealExam }) {
   const [totalTime, setTotalTime] = useState(exam.total_time ?? 60);
   const [passing, setPassing] = useState(exam.passing_percentage ?? 50);
   const [password, setPassword] = useState('');
-  const [settings, setSettings] = useState<AdminRealExamSettings>(exam.settings ?? {});
   const [instructions, setInstructions] = useState<string | null>(null);
 
   const deptQuery = useQuery({
     queryKey: ['admin-exams', 'departments'],
-    queryFn: ({ signal }) => adminExamApi.departments(signal),
+    queryFn: ({ signal }) => adminExamApi.exitExamDepartments(signal),
     staleTime: 5 * 60_000,
   });
   const structureQuery = useQuery({
@@ -129,12 +142,6 @@ function OverviewTab({ exam }: { exam: AdminRealExam }) {
       setPassword('');
       invalidate();
     },
-  });
-
-  const settingsMutation = useMutation({
-    mutationFn: (value: AdminRealExamSettings) =>
-      adminExamApi.updateExam(exam.id, { settings: value }),
-    onSuccess: invalidate,
   });
 
   const instructionsMutation = useMutation({
@@ -291,85 +298,112 @@ function OverviewTab({ exam }: { exam: AdminRealExam }) {
         </div>
       </div>
 
-      <div className="card exam-form-section">
+      <div className="card exam-form-section" data-testid="exam-security-policy">
         <div className="card-header">
-          <h2>Security &amp; exam settings</h2>
-          <small className="text-muted">Server-validated — applied to every attempt.</small>
+          <h2>Security policy</h2>
+          <small className="text-muted">
+            {exam.settings
+              ? 'Enforced on every attempt of this exam. Read-only here.'
+              : 'No policy is stored on this exam — the platform defaults shown below apply.'}
+          </small>
         </div>
         <div className="card-body">
-          <ErrorBox error={settingsMutation.error} testId="settings-error" />
-          <div className="settings-grid">
-            {SETTINGS_BOOLS.map(({ key, label }) => (
-              <label key={key} className="checkbox-line">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings[key])}
-                  onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })}
-                  data-testid={`checkbox-setting-${key}`}
-                />
-                {label}
-              </label>
-            ))}
-            <div className="form-group">
-              <label htmlFor="setting-policy">On network disconnect</label>
-              <select
-                id="setting-policy"
-                className="select"
-                value={String(settings.network_disconnect_policy ?? 'resume')}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    network_disconnect_policy: e.target.value as 'resume' | 'submit',
-                  })
-                }
-              >
-                <option value="resume">Resume the attempt</option>
-                <option value="submit">Submit the attempt</option>
-              </select>
+          {!isTeacher && (
+            <div
+              className={`policy-result ${policyDifferences.length > 0 ? 'policy-result-warning' : ''}`}
+              role="status"
+              data-testid="exam-policy-sync"
+            >
+              {policyDifferences.length > 0 ? (
+                <AlertCircle size={18} />
+              ) : (
+                <CheckCircle2 size={18} />
+              )}
+              <div>
+                <strong>
+                  {policyDifferences.length > 0
+                    ? 'Not running the latest global policy'
+                    : 'Running the latest global policy'}
+                </strong>
+                <small>
+                  {policyDifferences.length > 0
+                    ? 'This exam still uses older settings. Apply the global policy from Settings to update it.'
+                    : 'Every setting here matches the policy configured in Settings.'}
+                </small>
+                {policyDifferences.length > 0 && (
+                  <ul className="blocker-list" data-testid="exam-policy-differences">
+                    {policyDifferences.map((difference) => (
+                      <li key={difference.label}>
+                        {difference.label}: <strong>{difference.examValue}</strong> here,{' '}
+                        {difference.globalValue} globally
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
-            <div className="form-group">
-              <label htmlFor="setting-visibility">Result visibility</label>
-              <select
-                id="setting-visibility"
-                className="select"
-                value={String(settings.result_visibility ?? 'score_only')}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    result_visibility: e.target.value as 'score_only' | 'full_review',
-                  })
-                }
-              >
-                <option value="score_only">Score only</option>
-                <option value="full_review">Full review</option>
-              </select>
+          )}
+
+          <div className="policy-list">
+            {SECURITY_FLAGS.map(({ key, label, hint }) => {
+              const on = Boolean(securityPolicy[key]);
+              return (
+                <div key={String(key)} className="policy-row policy-row-readonly">
+                  <span className="policy-copy">
+                    <strong>{label}</strong>
+                    <small>{hint}</small>
+                  </span>
+                  <span
+                    className={`policy-value ${on ? 'policy-value-on' : ''}`}
+                    data-testid={`policy-state-${key}`}
+                  >
+                    {on ? 'On' : 'Off'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="policy-facts">
+            <div>
+              <small>On network disconnect</small>
+              <strong>
+                {securityPolicy.network_disconnect_policy === 'submit'
+                  ? 'Submit the attempt'
+                  : 'Resume the attempt'}
+              </strong>
             </div>
-            {settings.watermark_enabled && (
-              <div className="form-group span-2">
-                <label htmlFor="setting-watermark">Watermark text</label>
-                <input
-                  id="setting-watermark"
-                  type="text"
-                  value={String(settings.watermark_text ?? '')}
-                  onChange={(e) => setSettings({ ...settings, watermark_text: e.target.value })}
-                />
+            <div>
+              <small>Result visibility</small>
+              <strong>
+                {securityPolicy.result_visibility === 'full_review'
+                  ? 'Full review'
+                  : 'Score only'}
+              </strong>
+            </div>
+            {securityPolicy.watermark_enabled && (
+              <div>
+                <small>Watermark text</small>
+                <strong>{String(securityPolicy.watermark_text ?? '—')}</strong>
               </div>
             )}
           </div>
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={settingsMutation.isPending || completed}
-              onClick={() => settingsMutation.mutate(settings)}
-              data-testid="button-save-settings"
-            >
-              <Save size={15} /> {settingsMutation.isPending ? 'Saving…' : 'Save settings'}
-            </button>
+
+          <div className="policy-actions">
+            <div className="policy-note">
+              <Info size={15} />
+              <span>
+                {isTeacher
+                  ? 'Your administrator sets this once for every examination.'
+                  : 'One policy covers every examination. Edit it in Settings, then apply it to this exam.'}
+              </span>
+            </div>
+            {!isTeacher && (
+              <Link href="/admin/settings" className="button button-secondary">
+                Global settings <ArrowRight size={15} />
+              </Link>
+            )}
           </div>
-          {settingsMutation.isSuccess && (
-            <small className="field-hint success-hint">Settings saved.</small>
-          )}
         </div>
       </div>
 

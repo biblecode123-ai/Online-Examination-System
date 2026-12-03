@@ -79,7 +79,7 @@ export function AdminExams() {
   });
   const deptQuery = useQuery({
     queryKey: ['admin-exams', 'departments'],
-    queryFn: ({ signal }) => adminExamApi.departments(signal),
+    queryFn: ({ signal }) => adminExamApi.exitExamDepartments(signal),
     staleTime: 5 * 60_000,
   });
   const catQuery = useQuery({

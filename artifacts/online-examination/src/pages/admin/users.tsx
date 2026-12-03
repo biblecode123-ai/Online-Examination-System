@@ -4,6 +4,19 @@ import { adminApi, adminExamApi } from '../../lib/endpoints';
 import { UserPlus, Edit, Trash2, Power, PowerOff, Search, Upload, Users, Shield, Filter } from 'lucide-react';
 import { CreateUserModal } from '../../components/admin/CreateUserModal';
 import { BulkImportModal } from '../../components/admin/BulkImportModal';
+import { isUserInDepartment } from '../../lib/userDepartments';
+import type { User } from '../../lib/types';
+
+/** Rows per page on the Accounts table. */
+const USERS_PER_PAGE = 5;
+
+const ROLE_TABS = [
+  { value: '', label: 'All roles' },
+  { value: 'student', label: 'Students' },
+  { value: 'teacher', label: 'Teachers' },
+  { value: 'admin', label: 'Admins' },
+  { value: 'encoder', label: 'Encoders' },
+] as const;
 
 export function AdminUsers() {
   const [search, setSearch] = useState('');
@@ -15,22 +28,8 @@ export function AdminUsers() {
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const queryClient = useQueryClient();
 
-  const { data: users, isLoading } = useQuery({
-    queryKey: ['admin-users', page, roleFilter, statusFilter, departmentFilter, search],
-    queryFn: async () => {
-      const params = {
-        page,
-        perPage: 20,
-        search: search.trim() || undefined,
-        role: roleFilter || undefined,
-        department_id: departmentFilter ?? undefined,
-        active: statusFilter === 'active' ? true : statusFilter === 'inactive' ? false : undefined,
-      };
-      console.log('Fetching users with params:', params);
-      return adminApi.listUsers(params);
-    },
-  });
-
+  // Departments are read first: the user query needs their names to resolve a
+  // department filter locally (the server ignores `department_id`).
   const { data: departmentsData, isLoading: departmentsLoading, error: departmentsError } = useQuery({
     queryKey: ['admin-departments-list'],
     queryFn: () => adminExamApi.departments(),
@@ -42,6 +41,86 @@ export function AdminUsers() {
     if (departmentsData && Array.isArray((departmentsData as any).items)) return (departmentsData as any).items;
     return [];
   }, [departmentsData]);
+
+  const { data: users, isLoading } = useQuery({
+    queryKey: ['admin-users', page, roleFilter, statusFilter, departmentFilter, search, departments.length],
+    queryFn: async () => {
+      const params = {
+        page,
+        perPage: USERS_PER_PAGE,
+        search: search.trim() || undefined,
+        role: roleFilter || undefined,
+        department_id: departmentFilter ?? undefined,
+        active: statusFilter === 'active' ? true : statusFilter === 'inactive' ? false : undefined,
+      };
+
+      if (!departmentFilter) return adminApi.listUsers(params);
+
+      // A department filter must cover the whole result set, not just the
+      // visible page: the server may ignore `department_id`, so every page is
+      // read and narrowed locally below.
+      const first = await adminApi.listUsers({ ...params, page: 1, perPage: 100 });
+      const rows: User[] = [...first.data];
+      const lastPage = Math.min(first.meta?.last_page ?? 1, 10);
+      for (let next = 2; next <= lastPage; next += 1) {
+        const batch = await adminApi.listUsers({ ...params, page: next, perPage: 100 });
+        rows.push(...batch.data);
+      }
+
+      // Narrow by department *before* slicing, then page through the matches
+      // locally so the department filter keeps real pagination.
+      const selectedDept = departments.find((d) => d.id === departmentFilter);
+      const matching = rows.filter((u) =>
+        isUserInDepartment(u, departmentFilter, selectedDept?.name),
+      );
+      const total = matching.length;
+      const start = (page - 1) * USERS_PER_PAGE;
+      return {
+        data: matching.slice(start, start + USERS_PER_PAGE),
+        meta: {
+          total,
+          current_page: page,
+          last_page: Math.max(1, Math.ceil(total / USERS_PER_PAGE)),
+          per_page: USERS_PER_PAGE,
+        },
+      };
+    },
+  });
+
+  /**
+   * System-wide user totals for the stat tiles.
+   *
+   * The table query above is filtered (role, status, department, search), so
+   * its `meta.total` is the size of the *filtered* slice — using it made the
+   * page report "9 Total Users" while the system holds 3,846. These two
+   * one-row reads are the unfiltered counts.
+   */
+  const { data: userStats } = useQuery({
+    queryKey: ['admin-user-stats'],
+    queryFn: async () => {
+      const [all, active, ...roleTotals] = await Promise.all([
+        adminApi.listUsers({ page: 1, perPage: 1 }),
+        adminApi.listUsers({ page: 1, perPage: 1, active: true }),
+        // One tiny read per role tab so the tabs can show their own counts.
+        ...ROLE_TABS.filter((tab) => tab.value).map((tab) =>
+          adminApi.listUsers({ page: 1, perPage: 1, role: tab.value }),
+        ),
+      ]);
+      const total = Number(all.meta?.total ?? 0);
+      const activeCount = Number(active.meta?.total ?? 0);
+      const byRole: Record<string, number> = {};
+      ROLE_TABS.filter((tab) => tab.value).forEach((tab, index) => {
+        byRole[tab.value] = Number(roleTotals[index]?.meta?.total ?? 0);
+      });
+      return {
+        total,
+        active: activeCount,
+        inactive: Math.max(total - activeCount, 0),
+        byRole,
+      };
+    },
+    staleTime: 60_000,
+  });
 
   const deleteUserMutation = useMutation({
     mutationFn: adminApi.deleteUser,
@@ -70,26 +149,17 @@ export function AdminUsers() {
   const displayUsers = useMemo(() => {
     if (!departmentFilter) return userList;
     const selectedDept = departments.find((d) => d.id === departmentFilter);
-    const selectedDeptName = selectedDept?.name ? String(selectedDept.name).toLowerCase() : '';
-
-    return userList.filter((u) => {
-      if (u.department_id && u.department_id === departmentFilter) return true;
-      if (u.dept_id && u.dept_id === departmentFilter) return true;
-      if (u.department_detail?.id && u.department_detail.id === departmentFilter) return true;
-
-      const deptVal = typeof u.department === 'string'
-        ? u.department
-        : (typeof (u.department as any)?.name === 'string' ? (u.department as any).name : '');
-
-      if (selectedDeptName && deptVal) {
-        const deptLower = deptVal.toLowerCase();
-        return deptLower.includes(selectedDeptName) || selectedDeptName.includes(deptLower);
-      }
-      return false;
-    });
+    return userList.filter((u) => isUserInDepartment(u, departmentFilter, selectedDept?.name));
   }, [userList, departmentFilter, departments]);
 
-  const totalUsers = departmentFilter ? displayUsers.length : (users?.meta?.total ?? userList.length);
+  // Tiles are system totals; the filtered count is shown separately.
+  const totalUsers = userStats?.total ?? 0;
+  const activeUsers = userStats?.active ?? 0;
+  const inactiveUsers = userStats?.inactive ?? 0;
+  // `meta.total` is the full filtered set for both server-paged and
+  // department-filtered results, so it is correct for the pagination summary.
+  const matchingUsers = users?.meta?.total ?? userList.length;
+  const lastPage = Math.max(1, users?.meta?.last_page ?? 1);
 
   const getRoleBadgeClass = (role: string) => {
     switch (role) {
@@ -133,8 +203,13 @@ export function AdminUsers() {
               <Users size={20} />
             </div>
             <div className="user-stat-content">
-              <strong>{(totalUsers ?? 0).toLocaleString()}</strong>
+              <strong>{totalUsers.toLocaleString()}</strong>
               <small>Total Users</small>
+              {matchingUsers !== totalUsers && (
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {matchingUsers.toLocaleString()} match current filters
+                </span>
+              )}
             </div>
           </div>
           <div className="user-stat-card">
@@ -142,7 +217,7 @@ export function AdminUsers() {
               <Shield size={20} />
             </div>
             <div className="user-stat-content">
-              <strong>{displayUsers.filter(u => Boolean(u.is_active || (u as any).status === 'active')).length}</strong>
+              <strong>{activeUsers.toLocaleString()}</strong>
               <small>Active Users</small>
             </div>
           </div>
@@ -151,10 +226,37 @@ export function AdminUsers() {
               <PowerOff size={20} />
             </div>
             <div className="user-stat-content">
-              <strong>{displayUsers.filter(u => !u.is_active && (u as any).status !== 'active').length}</strong>
+              <strong>{inactiveUsers.toLocaleString()}</strong>
               <small>Inactive Users</small>
             </div>
           </div>
+        </div>
+
+        {/* Role tabs: one click to switch role, with the system-wide count for
+            each, instead of hunting through a dropdown. */}
+        <div className="tabs-bar" role="tablist" aria-label="Filter users by role">
+          {ROLE_TABS.map((tab) => {
+            const count = tab.value ? userStats?.byRole?.[tab.value] : userStats?.total;
+            const active = roleFilter === tab.value;
+            return (
+              <button
+                key={tab.value || 'all'}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`tab-button${active ? ' tab-active' : ''}`}
+                onClick={() => {
+                  setRoleFilter(tab.value);
+                  setPage(1);
+                }}
+              >
+                {tab.label}
+                {typeof count === 'number' && (
+                  <span className="tab-count">{count.toLocaleString()}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div className="users-table-container">
@@ -173,23 +275,6 @@ export function AdminUsers() {
               />
             </div>
             <div className="filter-group">
-              <div className="filter-select-wrapper">
-                <Filter size={14} className="filter-icon" />
-                <select
-                  value={roleFilter}
-                  onChange={(e) => {
-                    setRoleFilter(e.target.value);
-                    setPage(1);
-                  }}
-                  className="filter-select"
-                >
-                  <option value="">All Roles</option>
-                  <option value="student">Students</option>
-                  <option value="teacher">Teachers</option>
-                  <option value="admin">Admins</option>
-                  <option value="encoder">Encoders</option>
-                </select>
-              </div>
               <div className="filter-select-wrapper">
                 <select
                   value={statusFilter}
@@ -241,7 +326,15 @@ export function AdminUsers() {
                 <tr>
                   <th>User</th>
                   <th>Role</th>
-                  <th>Department</th>
+                  <th>
+                    Department
+                    {departmentFilter ? (
+                      <small className="text-muted" data-testid="department-filter-active">
+                        {' '}
+                        · filtered
+                      </small>
+                    ) : null}
+                  </th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -339,22 +432,24 @@ export function AdminUsers() {
             </table>
           </div>
 
-          {users && (users.meta?.last_page ?? 1) > 1 && (
+          {users && matchingUsers > 0 && (
             <div className="table-pagination">
               <button
                 className="pagination-button"
                 onClick={() => setPage(p => Math.max(1, p - 1))}
-                disabled={page === 1}
+                disabled={page <= 1}
               >
                 Previous
               </button>
               <span className="pagination-info">
-                Page {page} of {users.meta?.last_page ?? 1}
+                Page {page} of {lastPage} · users {(page - 1) * USERS_PER_PAGE + 1}–
+                {Math.min(page * USERS_PER_PAGE, matchingUsers)} of{' '}
+                {matchingUsers.toLocaleString()}
               </span>
               <button
                 className="pagination-button"
-                onClick={() => setPage(p => Math.min(users.meta?.last_page ?? 1, p + 1))}
-                disabled={page >= (users.meta?.last_page ?? 1)}
+                onClick={() => setPage(p => Math.min(lastPage, p + 1))}
+                disabled={page >= lastPage}
               >
                 Next
               </button>

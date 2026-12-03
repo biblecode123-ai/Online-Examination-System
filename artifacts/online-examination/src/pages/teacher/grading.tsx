@@ -3,6 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminExamApi, teacherApi } from '../../lib/endpoints';
 import { ApiError } from '../../lib/api';
 import {
+  RouteUnavailable,
+  isRouteMissing,
+} from '../../components/route-unavailable';
+import {
   CheckCircle,
   Clock,
   Download,
@@ -70,6 +74,7 @@ function GradingModal({
   });
 
   const [globalError, setGlobalError] = useState('');
+  const [routeMissing, setRouteMissing] = useState(false);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -79,6 +84,11 @@ function GradingModal({
       onClose();
     },
     onError: (err: unknown) => {
+      if (isRouteMissing(err)) {
+        setRouteMissing(true);
+        return;
+      }
+      setRouteMissing(false);
       setGlobalError(
         err instanceof ApiError
           ? err.message
@@ -125,7 +135,16 @@ function GradingModal({
           </button>
         </div>
 
-        {globalError && (
+        {routeMissing && (
+          <div style={{ marginBottom: '12px' }}>
+            <RouteUnavailable
+              method="POST"
+              endpoint={`/v1/teacher/real-exams/${examId}/attempts/${attempt.id}/grade`}
+              note="so grades cannot be saved"
+            />
+          </div>
+        )}
+        {!routeMissing && globalError && (
           <div style={{ color: 'red', marginBottom: '12px', padding: '8px', background: '#fff0f0', borderRadius: '4px' }}>
             {globalError}
           </div>
@@ -276,24 +295,6 @@ export function TeacherGrading() {
     staleTime: 5 * 60_000,
   });
 
-  const handleExport = async () => {
-    if (!selectedExamId) return;
-    try {
-      const blob = await teacherApi.exportResults(selectedExamId);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `exam_${selectedExamId}_results.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('Export failed:', error);
-      alert('Export failed. Please try again.');
-    }
-  };
-
   const attempts = attemptsQuery.data?.items ?? [];
   const questions = questionsQuery.data?.items ?? [];
   const hasEssayQuestions = questions.some(needsManualGrading);
@@ -304,6 +305,22 @@ export function TeacherGrading() {
         <h1>Essay Grading</h1>
         <p>Grade essay and matching questions for your exams</p>
       </div>
+
+      {examsQuery.isError && (
+        <div style={{ marginBottom: '1.25rem' }}>
+          {isRouteMissing(examsQuery.error) ? (
+            <RouteUnavailable
+              method="GET"
+              endpoint="/v1/teacher/real-exams"
+              note="so no exams can be listed"
+            />
+          ) : (
+            <div className="notice-banner notice-danger">
+              Could not load your exams. Please retry.
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="card-header" style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -336,9 +353,20 @@ export function TeacherGrading() {
                 <option value="ongoing">Ongoing</option>
               </select>
 
-              <button className="button button-secondary" onClick={handleExport}>
+              {/* GET /v1/teacher/real-exams/{id}/results/export answers HTTP 500
+                  ("An unexpected error occurred") for the exam owner, so the
+                  action stays disabled until the backend route works. */}
+              <button
+                className="button button-secondary"
+                disabled
+                title="The server's Excel export route (GET /v1/teacher/real-exams/{id}/results/export) answers HTTP 500, so no file can be generated yet."
+              >
                 <Download size={16} /> Export Results
               </button>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Export disabled: GET /v1/teacher/real-exams/{selectedExamId}/results/export
+                returns HTTP 500 on this server.
+              </span>
             </>
           )}
         </div>
@@ -354,16 +382,34 @@ export function TeacherGrading() {
               <span>Loading attempts…</span>
             </div>
           ) : attemptsQuery.isError ? (
-            <p style={{ color: 'red' }}>
-              Could not load attempts:{' '}
-              {attemptsQuery.error instanceof ApiError
-                ? attemptsQuery.error.message
-                : 'Unknown error'}
-            </p>
+            isRouteMissing(attemptsQuery.error) ? (
+              <RouteUnavailable
+                method="GET"
+                endpoint={`/v1/teacher/real-exams/${selectedExamId}/attempts`}
+                note="so attempts cannot be listed"
+              />
+            ) : (
+              <p style={{ color: 'red' }}>
+                Could not load attempts:{' '}
+                {attemptsQuery.error instanceof ApiError
+                  ? attemptsQuery.error.message
+                  : 'Unknown error'}
+              </p>
+            )
           ) : attempts.length === 0 ? (
             <p style={{ color: '#6b7280' }}>No attempts found for this exam.</p>
           ) : (
             <>
+              {questionsQuery.isError && isRouteMissing(questionsQuery.error) && (
+                <div style={{ marginBottom: '12px' }}>
+                  <RouteUnavailable
+                    method="GET"
+                    endpoint="/v1/questions"
+                    note="so essay questions cannot be identified for grading"
+                  />
+                </div>
+              )}
+
               {!hasEssayQuestions && (
                 <div
                   style={{

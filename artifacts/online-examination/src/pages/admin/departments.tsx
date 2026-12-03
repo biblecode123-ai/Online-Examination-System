@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'wouter';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminApi, adminExamApi } from '../../lib/endpoints';
 import { ApiError } from '../../lib/api';
@@ -13,6 +14,7 @@ import {
   AlertCircle,
   CheckCircle2,
   X,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Filter,
@@ -31,6 +33,7 @@ export function AdminDepartments() {
   const [formError, setFormError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [selectedCollege, setSelectedCollege] = useState<number | null>(null);
+  const [showUnassigned, setShowUnassigned] = useState(false);
 
   // Form state
   const [name, setName] = useState('');
@@ -58,6 +61,28 @@ export function AdminDepartments() {
     staleTime: 5 * 60_000,
   });
 
+  /**
+   * Exam and question counts per department.
+   *
+   * `/v1/departments/list-all` carries no `exams_count` / `questions_count`
+   * columns, so the tiles and the table used to show a misleading 0 for every
+   * department. The counts are derived from the two exam sources instead:
+   * Real Exams (which report `department_id` and `department_ids`) and the
+   * content catalogue (legacy/imported exams), de-duplicated by exam id.
+   * When both calls fail the UI shows “—” rather than 0.
+   */
+  const examsQuery = useQuery({
+    queryKey: ['admin-departments-exam-counts'],
+    queryFn: async ({ signal }) => {
+      const [real, catalogue] = await Promise.all([
+        adminExamApi.listExams(signal),
+        adminExamApi.examCatalogue(signal),
+      ]);
+      return { real: real.items ?? [], catalogue };
+    },
+    staleTime: 60_000,
+  });
+
   const departments = departmentsQuery.data?.items ?? [];
   const lastPage = departmentsQuery.data?.lastPage ?? 1;
   const total = departmentsQuery.data?.total ?? 0;
@@ -74,6 +99,113 @@ export function AdminDepartments() {
     if (!selectedCollege) return departments;
     return departments.filter(d => d.college_id === selectedCollege);
   }, [departments, selectedCollege]);
+
+  const examCounts = useMemo(() => {
+    // One entry per exam id, so an exam present in both sources counts once.
+    const byId = new Map<
+      number,
+      {
+        deptIds: number[];
+        questions: number;
+        title?: string;
+        category?: string;
+        /** A governed Real Exam, which has an editor at /admin/exams/{id}. */
+        real: boolean;
+      }
+    >();
+    const merge = (
+      id: number,
+      deptIds: (number | null | undefined)[],
+      questions: number | undefined,
+      meta: { title?: string | null; category?: string | null; real?: boolean },
+    ) => {
+      const entry = byId.get(id) ?? { deptIds: [], questions: 0, real: false };
+      entry.questions = Math.max(entry.questions, Number(questions ?? 0));
+      if (!entry.title && meta.title) entry.title = meta.title;
+      if (!entry.category && meta.category) entry.category = meta.category;
+      if (meta.real) entry.real = true;
+      for (const deptId of deptIds) {
+        const n = Number(deptId);
+        if (Number.isFinite(n) && n > 0 && !entry.deptIds.includes(n)) entry.deptIds.push(n);
+      }
+      byId.set(id, entry);
+    };
+
+    for (const exam of examsQuery.data?.real ?? []) {
+      merge(
+        exam.id,
+        [exam.department_id, ...(exam.department_ids ?? [])],
+        exam.questions_count,
+        { title: exam.exam_title, category: exam.category?.name, real: true },
+      );
+    }
+    for (const exam of examsQuery.data?.catalogue ?? []) {
+      merge(exam.id, [exam.department_id], exam.questions_count, {
+        title: exam.exam_title,
+        category: exam.category?.name,
+      });
+    }
+
+    const counts = new Map<number, { exams: number; questions: number }>();
+    let totalQuestions = 0;
+    let unassignedExams = 0;
+    let unassignedQuestions = 0;
+    let rowExams = 0;
+    let rowQuestions = 0;
+    for (const entry of byId.values()) {
+      totalQuestions += entry.questions;
+      if (entry.deptIds.length === 0) {
+        // Counted in the system totals, but no department row can own it.
+        unassignedExams += 1;
+        unassignedQuestions += entry.questions;
+        continue;
+      }
+      for (const deptId of entry.deptIds) {
+        const row = counts.get(deptId) ?? { exams: 0, questions: 0 };
+        row.exams += 1;
+        row.questions += entry.questions;
+        counts.set(deptId, row);
+        // An exam targeting several departments lands in each row, so the row
+        // sum is not a partition of the totals.
+        rowExams += 1;
+        rowQuestions += entry.questions;
+      }
+    }
+    // The specific exams no department owns, so they can be traced and given one.
+    const unassigned = [...byId.entries()]
+      .filter(([, entry]) => entry.deptIds.length === 0)
+      .map(([id, entry]) => ({
+        id,
+        title: entry.title ?? `Exam #${id}`,
+        category: entry.category ?? '',
+        questions: entry.questions,
+        real: entry.real,
+      }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+
+    return {
+      counts,
+      totalExams: byId.size,
+      totalQuestions,
+      unassignedExams,
+      unassignedQuestions,
+      unassigned,
+      rowExams,
+      rowQuestions,
+    };
+  }, [examsQuery.data]);
+
+  const deptCounts = examCounts.counts;
+  /** True when the counts could not be loaded — show “—” instead of zeros. */
+  const countsUnavailable = examsQuery.isError;
+  const totalExams = examCounts.totalExams;
+  const totalQuestions = examCounts.totalQuestions;
+  const unassignedExams = examCounts.unassignedExams;
+  const rowExams = examCounts.rowExams;
+  const rowQuestions = examCounts.rowQuestions;
+  const unassigned = examCounts.unassigned;
+  const countsFor = (departmentId: number) =>
+    deptCounts.get(departmentId) ?? { exams: 0, questions: 0 };
 
   const openCreateModal = () => {
     setEditingDepartment(null);
@@ -193,11 +325,14 @@ export function AdminDepartments() {
             <BookOpen size={24} style={{ opacity: 0.9 }} />
             <div>
               <div style={{ fontSize: '2rem', fontWeight: 700, lineHeight: 1 }}>
-                  {!search
-                    ? departments.reduce((sum, d) => sum + (d.exams_count ?? 0), 0)
-                    : filteredDepartments.reduce((sum, d) => sum + (d.exams_count ?? 0), 0)}
+                {countsUnavailable ? '—' : totalExams.toLocaleString()}
               </div>
-              <div style={{ fontSize: '0.875rem', opacity: 0.9 }}>Total Exams</div>
+              <div style={{ fontSize: '0.875rem', opacity: 0.9 }} title="Every exam in the catalogue: official Real Exams plus legacy/imported exams">
+                Exams
+                <span style={{ display: 'block', fontSize: '0.7rem', opacity: 0.85 }}>
+                  real + legacy
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -206,11 +341,14 @@ export function AdminDepartments() {
             <HelpCircle size={24} style={{ opacity: 0.9 }} />
             <div>
               <div style={{ fontSize: '2rem', fontWeight: 700, lineHeight: 1 }}>
-                  {!search
-                    ? departments.reduce((sum, d) => sum + (d.questions_count ?? 0), 0)
-                    : filteredDepartments.reduce((sum, d) => sum + (d.questions_count ?? 0), 0)}
+                {countsUnavailable ? '—' : totalQuestions.toLocaleString()}
               </div>
-              <div style={{ fontSize: '0.875rem', opacity: 0.9 }}>Total Questions</div>
+              <div style={{ fontSize: '0.875rem', opacity: 0.9 }} title="Questions inside every exam in the catalogue, Real Exams and legacy alike">
+                Exam Questions
+                <span style={{ display: 'block', fontSize: '0.7rem', opacity: 0.85 }}>
+                  all exams
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -224,6 +362,116 @@ export function AdminDepartments() {
           </div>
         </div>
       </div>
+
+      <p className="text-muted" style={{ fontSize: '0.75rem', margin: '-0.75rem 0 0.75rem' }}>
+        Exam and question counts cover the whole exam catalogue — official Real
+        Exams and legacy/imported exams alike — grouped by the departments each
+        exam targets. An exam that targets several departments is counted in
+        each of those rows but only once in the tiles, so the rows can add up to
+        more than the tiles; an exam with no department is counted only in the
+        tiles, so the rows can add up to less. The row figures are a
+        per-department view, not a breakdown of the tiles.
+        {!countsUnavailable && (
+          <>
+            {' '}
+            {rowExams === totalExams && rowQuestions === totalQuestions ? (
+              <>Currently the rows total exactly what the tiles show.</>
+            ) : (
+              <>
+                Currently the rows total {rowExams.toLocaleString()} exams and{' '}
+                {rowQuestions.toLocaleString()} questions, against{' '}
+                {totalExams.toLocaleString()} and {totalQuestions.toLocaleString()} in the
+                tiles.
+              </>
+            )}
+            {unassignedExams > 0 && (
+              <>
+                {' '}
+                {unassignedExams.toLocaleString()} exam{unassignedExams === 1 ? '' : 's'}{' '}
+                with no department {unassignedExams === 1 ? 'is' : 'are'} counted in the
+                tiles only.
+              </>
+            )}
+          </>
+        )}
+      </p>
+
+      {!countsUnavailable && unassigned.length > 0 && (
+        <div style={{ margin: '0 0 1.25rem' }}>
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-expanded={showUnassigned}
+            aria-controls="unassigned-exams"
+            onClick={() => setShowUnassigned((open) => !open)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+          >
+            <ChevronDown
+              size={15}
+              style={{
+                transform: showUnassigned ? 'rotate(180deg)' : 'none',
+                transition: 'transform 0.15s',
+              }}
+            />
+            {showUnassigned ? 'Hide' : 'Show'} the {unassigned.length.toLocaleString()} exam
+            {unassigned.length === 1 ? '' : 's'} with no department
+          </button>
+
+          {showUnassigned && (
+            <div id="unassigned-exams" className="card" style={{ marginTop: '0.75rem' }}>
+              <div className="card-body" style={{ padding: '0.25rem 0 0' }}>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid var(--border-color, #e2e8f0)', textAlign: 'left', fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        <th style={{ padding: '0.75rem' }}>Exam</th>
+                        <th style={{ padding: '0.75rem' }}>Category</th>
+                        <th style={{ padding: '0.75rem', textAlign: 'right' }}>Questions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unassigned.map((exam) => (
+                        <tr key={exam.id} style={{ borderBottom: '1px solid var(--border-color, #f1f5f9)' }}>
+                          <td style={{ padding: '0.75rem' }}>
+                            {exam.real ? (
+                              <Link
+                                href={`/admin/exams/${exam.id}`}
+                                className="text-link"
+                                title="Open the exam to set its target department"
+                              >
+                                {exam.title}
+                              </Link>
+                            ) : (
+                              <strong style={{ fontSize: '0.9rem' }}>{exam.title}</strong>
+                            )}
+                            <small style={{ display: 'block', color: 'var(--text-muted)' }}>
+                              Exam #{exam.id}
+                              {exam.real
+                                ? ' · Real Exam — open it to set the target department'
+                                : ' · legacy/imported — no editor screen in this console'}
+                            </small>
+                          </td>
+                          <td style={{ padding: '0.75rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                            {exam.category || '—'}
+                          </td>
+                          <td style={{ padding: '0.75rem', fontSize: '0.9rem', textAlign: 'right' }}>
+                            {exam.questions.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-muted" style={{ fontSize: '0.75rem', margin: '0.75rem 0 1rem' }}>
+                  Real Exams link to their editor, where the target department can be set.
+                  Legacy/imported exams have no edit screen in this console yet, so only
+                  their exam ID is shown for now.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
@@ -296,8 +544,18 @@ export function AdminDepartments() {
                     <tr style={{ borderBottom: '2px solid var(--border-color, #e2e8f0)', textAlign: 'left', fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                       <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }}>Department Name</th>
                       <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }}>College</th>
-                      <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }}>Exams</th>
-                      <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }}>Questions</th>
+                      <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }} title="Official Real Exams plus legacy/imported exams linked to this department">
+                        Exams
+                        <small style={{ display: 'block', fontWeight: 400, textTransform: 'none', letterSpacing: 0, fontSize: '0.7rem' }}>
+                          real + legacy
+                        </small>
+                      </th>
+                      <th style={{ padding: '1rem 0.75rem', fontWeight: 600 }} title="Questions inside those exams">
+                        Questions
+                        <small style={{ display: 'block', fontWeight: 400, textTransform: 'none', letterSpacing: 0, fontSize: '0.7rem' }}>
+                          in those exams
+                        </small>
+                      </th>
                       <th style={{ padding: '1rem 0.75rem', textAlign: 'right', fontWeight: 600 }}>Actions</th>
                     </tr>
                   </thead>
@@ -365,7 +623,9 @@ export function AdminDepartments() {
                             fontWeight: 500,
                           }}>
                             <BookOpen size={14} />
-                            {dept.exams_count ?? 0}
+                            <span title={countsUnavailable ? 'Exam counts could not be loaded' : countsFor(dept.id).exams === 0 ? 'No exam targets this department yet' : `${countsFor(dept.id).exams} exam(s) target this department`}>
+                              {countsUnavailable ? '—' : countsFor(dept.id).exams}
+                            </span>
                           </span>
                         </td>
                         <td style={{ padding: '1rem 0.75rem', fontSize: '0.9rem' }}>
@@ -380,7 +640,9 @@ export function AdminDepartments() {
                             fontWeight: 500,
                           }}>
                             <HelpCircle size={14} />
-                            {dept.questions_count ?? 0}
+                            <span title={countsUnavailable ? 'Exam counts could not be loaded' : `${countsFor(dept.id).questions} question(s) across this department's exams`}>
+                              {countsUnavailable ? '—' : countsFor(dept.id).questions}
+                            </span>
                           </span>
                         </td>
                         <td style={{ padding: '1rem 0.75rem', textAlign: 'right' }}>

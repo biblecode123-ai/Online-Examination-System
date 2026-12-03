@@ -628,6 +628,9 @@ export interface AdminRealExam {
   description?: string | null;
   category?: { id: number; name: string; slug?: string | null } | null;
   department_id?: number | null;
+  /** Present when an exam targets more than one department. */
+  department_ids?: number[] | null;
+  departments?: { id: number; name?: string | null }[] | null;
   total_time: number;
   passing_percentage?: number | null;
   lifecycle_status: string;
