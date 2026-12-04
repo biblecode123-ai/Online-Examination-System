@@ -5785,6 +5785,11 @@ table.table {
 .question-group .group-context .question-passage {
   margin-bottom: 1.25rem;
   max-width: none;
+  /* A long passage must never push the question and its answer controls off
+     the screen: keep it in its own scroll area until the split layout takes
+     over on wide screens. */
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .passage-body {

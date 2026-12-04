@@ -9,6 +9,7 @@ use App\Services\RealExam\RealExamService;
 use App\Services\RealExam\RealExamSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class RealExamAttemptController extends BaseController
 {
@@ -119,7 +120,28 @@ class RealExamAttemptController extends BaseController
         }
 
         $fresh = $attempt->fresh();
-        $fresh->exam->load(['questions', 'sections.questions', 'instructions']);
+
+        // Reading passages and question-level instructions are shared student
+        // content. They must travel with the questions, exactly like the
+        // standard (non-Real-Exam) questions endpoint, otherwise a real-exam
+        // attempt renders every question without its passage.
+        //
+        // Every optional structure is probed first: an installation whose
+        // database predates the passage or part/section schema must still open
+        // the attempt instead of failing with "A database error occurred".
+        $hasPassages = Schema::hasTable('passages')
+            && Schema::hasColumn('questions', 'passage_id');
+        $hasSections = Schema::hasTable('exam_sections')
+            && Schema::hasTable('section_questions');
+
+        $relations = ['questions.options', 'questions.instructions', 'instructions'];
+        if ($hasPassages) {
+            $relations[] = 'questions.passage.instructions';
+        }
+        if ($hasSections) {
+            $relations[] = 'sections.questions';
+        }
+        $fresh->exam->load($relations);
 
         if (RealExamService::isExpired($fresh)) {
             RealExamService::finalizeExpired($fresh);
@@ -132,20 +154,27 @@ class RealExamAttemptController extends BaseController
         }
 
         $order = $fresh->question_order ?: [];
+        if (empty($order)) {
+            // Attempts created before the stable question order was stored
+            // keep the exam's own question order.
+            $order = $fresh->exam->questions->pluck('id')->values()->all();
+        }
         $byId = $fresh->exam->questions->getDictionary();
 
-        $sections = $fresh->exam->sections->sortBy('order')->map(fn($section) => [
-            'id' => $section->id,
-            'title' => $section->title,
-            'heading_style' => $section->heading_style,
-            'numbering_style' => $section->numbering_style,
-            'instructions' => $section->instructions,
-            'shared_material_type' => $section->shared_material_type,
-            'shared_material_content' => $section->shared_material_content,
-            'media_references' => $section->media_references,
-            'formatted_heading' => $section->formatted_heading,
-            'question_ids' => $section->questions->pluck('id')->toArray(),
-        ]);
+        $sections = ($hasSections && $fresh->exam->relationLoaded('sections') ? $fresh->exam->sections : collect())
+            ->sortBy('order')
+            ->map(fn($section) => [
+                'id' => $section->id,
+                'title' => $section->title,
+                'heading_style' => $section->heading_style,
+                'numbering_style' => $section->numbering_style,
+                'instructions' => $section->instructions,
+                'shared_material_type' => $section->shared_material_type,
+                'shared_material_content' => $section->shared_material_content,
+                'media_references' => $section->media_references,
+                'formatted_heading' => $section->formatted_heading,
+                'question_ids' => $section->questions->pluck('id')->toArray(),
+            ]);
 
         $questions = [];
         foreach ($order as $index => $qid) {
@@ -154,12 +183,30 @@ class RealExamAttemptController extends BaseController
                 continue;
             }
 
+            // Student-visible instruction text for this question: its own
+            // instructions first, then the passage's. Shared group content is
+            // grouped by the client, so only plain text is exposed here.
+            $passage = $hasPassages ? $q->passage : null;
+            $instructionText = collect()
+                ->merge($q->instructions->where('is_active', true)->sortBy('order_index')->pluck('content'))
+                ->merge($passage && $passage->instructions
+                    ? $passage->instructions->where('is_active', true)->sortBy('order_index')->pluck('content')
+                    : collect())
+                ->filter()
+                ->implode("\n");
+
             $questions[] = [
                 'id'            => $q->id,
                 'order_number'  => $index + 1,
                 'question_text' => $q->question_text,
                 'question_type' => $q->question_type,
                 'points'        => $q->points ?? 1,
+                'instructions'  => $instructionText !== '' ? $instructionText : null,
+                'passage'       => $passage ? [
+                    'id'      => $passage->id,
+                    'title'   => $passage->title,
+                    'content' => $passage->content,
+                ] : null,
                 'options'       => $q->options->map(fn ($o) => [
                     'id'          => $o->id,
                     'option_text' => $o->option_text,
