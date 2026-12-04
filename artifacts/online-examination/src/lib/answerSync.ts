@@ -251,10 +251,22 @@ class AnswerSyncService {
       version: a.version,
     }));
 
-    if (isRealExam) {
-      await realExamApi.batchSaveAnswers(attemptId, { answers: payload });
-    } else {
-      await attemptApi.batchSaveAnswers(attemptId, { answers: payload });
+    // The backend exposes a single-answer endpoint (no batch route), so
+    // persist each answer individually. Marking happens after all succeed.
+    for (const item of payload) {
+      if (isRealExam) {
+        await realExamApi.saveAnswer(attemptId, {
+          question_id: item.question_id,
+          option_id: item.option_id,
+          answer_text: item.answer_text,
+        });
+      } else {
+        await attemptApi.saveAnswer(attemptId, {
+          question_id: item.question_id,
+          selected_option_id: item.option_id,
+          answer_text: item.answer_text,
+        });
+      }
     }
 
     // Mark successfully acknowledged answers as synced in IndexedDB

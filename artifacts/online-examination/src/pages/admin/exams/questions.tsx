@@ -717,6 +717,44 @@ function QuestionDialog({
       ? (saveMutation.error as { errors?: Record<string, string[]> }).errors
       : undefined;
 
+  /**
+   * Insert a picked picture into the question text.
+   *
+   * The separate `question_image` column stores a path on the API host, and the
+   * API does not serve those files back — such pictures never reach the preview
+   * or the student. A data URL carried by the question text itself renders
+   * everywhere the question is shown, so the picker appends markdown there.
+   */
+  const insertQuestionImage = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setClientError('Choose an image file (PNG, JPEG, GIF or WebP).');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setClientError('Image is larger than 1.5 MB — use a smaller file or link it by URL.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result ?? '');
+      if (!src) {
+        setClientError('That image could not be read.');
+        return;
+      }
+      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[[\]()]/g, ' ').trim() || 'figure';
+      const snippet = `![${alt}](${src})`;
+      setClientError(null);
+      setForm((prev) => ({
+        ...prev,
+        question_text: prev.question_text.trim()
+          ? `${prev.question_text.replace(/\s+$/, '')}\n\n${snippet}`
+          : snippet,
+      }));
+    };
+    reader.onerror = () => setClientError('That image could not be read.');
+    reader.readAsDataURL(file);
+  };
+
   return (
     <div className="dialog-scrim" role="presentation">
       <div
@@ -846,12 +884,15 @@ function QuestionDialog({
             {!isMatching && (
               <div className="form-group span-2">
                 <label htmlFor="q-text">Question text</label>
-                <textarea
-                  id="q-text"
-                  rows={3}
+                {/* Rich content: tables, charts and pictures travel with the
+                    question itself, so they reach the preview and student view. */}
+                <RichTextEditor
+                  rows={4}
+                  ariaLabel="Question text"
+                  testId="textarea-question-text"
+                  placeholder="Write the question. Use the toolbar for tables, charts, pictures and formatting."
                   value={form.question_text}
-                  onChange={(e) => setForm({ ...form, question_text: e.target.value })}
-                  data-testid="textarea-question-text"
+                  onChange={(question_text) => setForm((prev) => ({ ...prev, question_text }))}
                 />
               </div>
             )}
@@ -1020,23 +1061,35 @@ function QuestionDialog({
 
             {showSharedMedia && (
             <div className="form-group span-2">
-              <label htmlFor="q-image">Question image (optional)</label>
+              <label htmlFor="q-image">Add a picture to the question</label>
               <input
                 id="q-image"
                 type="file"
                 accept="image/*"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onload = () => setForm({ ...form, question_image: String(reader.result ?? '') });
-                    reader.readAsDataURL(file);
-                  }
+                  if (file) insertQuestionImage(file);
+                  // Allow picking the same file again after a failed attempt.
+                  e.target.value = '';
                 }}
                 data-testid="input-question-image"
               />
+              <small className="field-hint">
+                The picture is inserted into the question text above, so it displays in the
+                preview and for students.
+              </small>
               {imagePreviewSrc && (
-                <img src={imagePreviewSrc} alt="preview" style={{ maxWidth: 240, marginTop: 8, borderRadius: 8 }} />
+                <img
+                  src={imagePreviewSrc}
+                  alt="preview"
+                  style={{ maxWidth: 240, marginTop: 8, borderRadius: 8 }}
+                />
+              )}
+              {form.question_image && !form.question_image.startsWith('data:') && (
+                <small className="field-hint" data-testid="question-stored-image-note">
+                  This question also has an older image file saved on the API, which the preview
+                  cannot load. The picture in the question text is what students will see.
+                </small>
               )}
             </div>
             )}

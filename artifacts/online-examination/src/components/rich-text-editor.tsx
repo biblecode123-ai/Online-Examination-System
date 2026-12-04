@@ -1,9 +1,11 @@
 import { useId, useRef, useState } from 'react';
 import {
+  BarChart3,
   Bold,
   Code,
   Heading2,
   ImageIcon,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -40,6 +42,17 @@ const ACTIONS: ToolbarAction[] = [
     value:
       '| Item | Value |\n| --- | --- |\n| Row 1 |  |\n| Row 2 |  |',
     icon: Table,
+  },
+  {
+    label: 'Chart',
+    kind: 'insert',
+    // The renderer draws this block as an SVG chart; swap `bar` for `line`.
+    value: [
+      '```chart',
+      '{"type":"bar","title":"Chart title","labels":["2023","2024","2025"],"values":[12,18,25]}',
+      '```',
+    ].join('\n'),
+    icon: BarChart3,
   },
   { label: 'Code block', kind: 'wrap', value: '```', icon: Code },
   { label: 'Link', kind: 'insert', value: '[link text](https://example.com)', icon: Link2 },
@@ -103,7 +116,9 @@ export function RichTextEditor({
   testId?: string;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [imageError, setImageError] = useState('');
   const previewId = useId();
 
   const run = (action: ToolbarAction) => {
@@ -116,6 +131,43 @@ export function RichTextEditor({
       el.focus();
       el.setSelectionRange(result.caret, result.caret);
     });
+  };
+
+  /**
+   * Insert a picked picture inline as a data URL.
+   *
+   * The separate question-image column stores a path on the API host, which
+   * the API does not currently serve, so a picture kept inside the content
+   * itself is what reliably reaches the preview and the student.
+   */
+  const insertImageFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setImageError('Choose an image file (PNG, JPEG, GIF or WebP).');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setImageError('Image is larger than 1.5 MB — use a smaller file or link it by URL.');
+      return;
+    }
+    setImageError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const el = textareaRef.current;
+      const start = el?.selectionStart ?? value.length;
+      const end = el?.selectionEnd ?? value.length;
+      const alt = file.name.replace(/\.[^.]+$/, '') || 'figure';
+      const snippet = `![${alt}](${String(reader.result ?? '')})`;
+      onChange(`${value.slice(0, start)}${snippet}${value.slice(end)}`);
+      requestAnimationFrame(() => {
+        const target = textareaRef.current;
+        if (!target) return;
+        target.focus();
+        const caret = start + snippet.length;
+        target.setSelectionRange(caret, caret);
+      });
+    };
+    reader.onerror = () => setImageError('That image could not be read.');
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -133,6 +185,26 @@ export function RichTextEditor({
             <action.icon size={14} />
           </button>
         ))}
+        <button
+          type="button"
+          className="rte-button"
+          title="Insert image file"
+          aria-label="Insert image file"
+          onClick={() => imageInputRef.current?.click()}
+        >
+          <ImagePlus size={14} />
+        </button>
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) insertImageFile(file);
+            e.target.value = '';
+          }}
+        />
         <button
           type="button"
           className={`rte-button rte-preview-toggle${showPreview ? ' is-active' : ''}`}
@@ -169,9 +241,15 @@ export function RichTextEditor({
       )}
 
       <small className="field-hint">
-        Headings (#), bold (**text**), lists (- item), quotes (&gt;), tables (| a | b |) and
-        links are supported.
+        Headings (#), bold (**text**), lists (- item), quotes (&gt;), tables
+        (| a | b |), images and charts (the chart button inserts an editable bar/line
+        chart) are supported.
       </small>
+      {imageError && (
+        <small className="field-error" role="alert">
+          {imageError}
+        </small>
+      )}
     </div>
   );
 }

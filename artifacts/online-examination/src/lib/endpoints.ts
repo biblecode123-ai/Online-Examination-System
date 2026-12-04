@@ -694,15 +694,7 @@ export const adminApi = {
 
   /** GET /teacher/students/import-template — download Excel import template. */
   async downloadImportTemplate(): Promise<Blob> {
-    const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/v1/teacher/students/import-template`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('ofijan.student.token.v1')}`,
-      },
-    });
-    if (!response.ok) throw new ApiError('Failed to download template', response.status, 'http');
-    return response.blob();
+    return apiBlob('/v1/teacher/students/import-template');
   },
 
   /** POST /teacher/students/import/preview — preview bulk import with validation. */

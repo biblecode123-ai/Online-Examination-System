@@ -27,9 +27,16 @@ app.use(
   }),
 );
 
-// Allow CORS from any origin (for development)
+// Restrict CORS to known frontend origins; never combine a wildcard origin with credentials.
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    return callback(new Error('Not allowed by CORS'));
+  },
   credentials: true,
 }));
 
@@ -37,7 +44,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Proxy all /api requests to production backend
-const PROXY_TARGET = process.env.PROXY_TARGET || 'https://2019api.ofijan.com';
+const PROXY_TARGET = process.env.PROXY_TARGET || 'http://127.0.0.1:8000';
 
 app.use('/api', createProxyMiddleware({
   target: PROXY_TARGET,
@@ -52,9 +59,13 @@ app.use('/api', createProxyMiddleware({
         proxyReq.setHeader('Authorization', req.headers['authorization']);
       }
     },
-    proxyRes: (_proxyRes, _req, res) => {
-      // Add CORS headers to the response
-      res.setHeader('Access-Control-Allow-Origin', '*');
+    proxyRes: (_proxyRes, req, res) => {
+      // Reflect the request origin only when it is allowed; never a wildcard.
+      const origin = req.headers.origin;
+      if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+      }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     },

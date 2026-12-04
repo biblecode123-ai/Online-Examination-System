@@ -244,6 +244,9 @@ const columnLabelStyle: CSSProperties = {
  */
 export function PreviewTab({ exam }: { exam: AdminRealExam }) {
   const [showKey, setShowKey] = useState(false);
+  // The API does not serve saved upload paths today, so a stored picture can
+  // fail to load; say so rather than leaving an invisible broken image.
+  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
 
   const questionsQuery = useQuery({
     queryKey: ['admin-exam-questions', exam.id],
@@ -361,8 +364,22 @@ export function PreviewTab({ exam }: { exam: AdminRealExam }) {
               )}
 
               <div className="q-text q-rich" data-testid={`preview-question-text-${question.id}`} dangerouslySetInnerHTML={{ __html: renderRichText(question.question_text) }} />
-              {imageSrc && (
-                <img src={imageSrc} alt="" className="q-image" loading="lazy" />
+              {imageSrc && !failedImages[question.id] && (
+                <img
+                  src={imageSrc}
+                  alt="Question figure"
+                  className="q-image"
+                  loading="lazy"
+                  onError={() =>
+                    setFailedImages((previous) => ({ ...previous, [question.id]: true }))
+                  }
+                />
+              )}
+              {imageSrc && failedImages[question.id] && (
+                <p className="field-hint" data-testid={`preview-image-failed-${question.id}`}>
+                  The saved image file could not be loaded (the API answers its storage path with a
+                  redirect). Add the figure to the question text with the image button instead.
+                </p>
               )}
 
               {question.question_type === 'matching' ? (

@@ -7259,6 +7259,63 @@ td[data-testid^="row-marks-"] .marks-flag-mark {
 .question-rich p:first-child, .q-rich p:first-child { margin-top: 0; }
 .question-rich p:last-child, .q-rich p:last-child { margin-bottom: 0; }
 
+/* Question text is generated markup: drop the plain-textarea pre-wrap. */
+.q-rich { white-space: normal; }
+
+/* Tables and blocks authored inside a question (same rules as passages). */
+.q-rich table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.7em 0;
+  font-size: 0.95em;
+}
+.q-rich th,
+.q-rich td {
+  border: 1px solid var(--border);
+  padding: 6px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+.q-rich th {
+  background: var(--surface-muted);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.q-rich ul,
+.q-rich ol { margin: 0.5em 0; padding-left: 1.4em; }
+.q-rich blockquote {
+  margin: 0.7em 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--brand-primary);
+  background: var(--brand-primary-light);
+  border-radius: var(--radius-sm);
+}
+.q-rich code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Charts drawn from ```chart blocks. */
+.rt-chart {
+  margin: 0.9em 0;
+}
+.rt-chart svg {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+}
+.rt-chart-fallback {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  overflow-x: auto;
+}
+
 /* ===========================================================================
    DOCX question import
    =========================================================================== */

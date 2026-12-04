@@ -34,12 +34,12 @@ function renderInline(escaped: string): string {
   return escaped
     .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_match, alt: string, url: string) => {
       const src = resolveQuestionImage(url) ?? url;
-      return '<img src="' + src + '" alt="' + alt + '" />';
+      return '<img src="' + src + '" alt="' + alt + '" loading="lazy" />';
     })
     // Older question banks often store [image](url) as a link rather than Markdown image syntax.
     .replace(/\[image\]\(([^)\s]+)\)/gi, (_match, url: string) => {
       const src = resolveQuestionImage(url) ?? url;
-      return '<img src="' + src + '" alt="Question image" />';
+      return '<img src="' + src + '" alt="Question image" loading="lazy" />';
     })
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
@@ -182,14 +182,156 @@ function markdownToHtml(text: string): string {
   return out.join('\n');
 }
 
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+
+/** A fenced block the question editor inserts: ```chart …json… ``` */
+const CHART_FENCE = /```chart[^\n]*\n([\s\S]*?)```/gi;
+
+interface ChartSpec {
+  type?: string;
+  title?: string;
+  labels?: unknown[];
+  values?: unknown[];
+}
+
+const CHART_W = 520;
+const CHART_H = 300;
+
+function formatTick(value: number): string {
+  return Number(value.toFixed(2)).toString();
+}
+
+/**
+ * Build an SVG bar/line chart from a chart block.
+ *
+ * Only numbers are read from the authored JSON and every label is HTML-escaped
+ * before it is placed in the markup, so a chart can never carry markup of its
+ * own — this output is appended after `sanitizeHtml`, not fed through it.
+ */
+function renderChartFigure(raw: string): string {
+  const fallback = `<pre class="rt-chart-fallback">${escapeHtml(raw.trim())}</pre>`;
+
+  let spec: ChartSpec;
+  try {
+    spec = JSON.parse(raw.trim()) as ChartSpec;
+  } catch {
+    return fallback;
+  }
+  if (!spec || typeof spec !== 'object') return fallback;
+
+  const labels = Array.isArray(spec.labels) ? spec.labels.map((label) => String(label)) : [];
+  const values = Array.isArray(spec.values) ? spec.values.map((value) => Number(value)) : [];
+  const count = Math.min(labels.length, values.length);
+  if (!count) return fallback;
+
+  const series = values.slice(0, count);
+  if (series.some((value) => !Number.isFinite(value))) return fallback;
+
+  const title = typeof spec.title === 'string' ? spec.title : '';
+  const isLine = spec.type === 'line';
+
+  const lowest = Math.min(0, ...series);
+  const highest = Math.max(0, ...series);
+  const span = highest - lowest || 1;
+
+  const padLeft = 46;
+  const padRight = 16;
+  const padTop = title ? 42 : 20;
+  const padBottom = 40;
+  const plotWidth = CHART_W - padLeft - padRight;
+  const plotHeight = CHART_H - padTop - padBottom;
+  const yFor = (value: number) => padTop + plotHeight - ((value - lowest) / span) * plotHeight;
+
+  const parts: string[] = [];
+  if (title) {
+    parts.push(
+      `<text x="${padLeft}" y="24" font-size="14" font-weight="600" fill="#0f172a">${escapeHtml(title)}</text>`,
+    );
+  }
+
+  // Horizontal gridlines with their value on the left axis.
+  const ticks = 4;
+  for (let tick = 0; tick <= ticks; tick += 1) {
+    const value = lowest + (span * tick) / ticks;
+    const y = yFor(value);
+    parts.push(
+      `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${CHART_W - padRight}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" />`,
+      `<text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${escapeHtml(formatTick(value))}</text>`,
+    );
+  }
+
+  const band = plotWidth / count;
+  const centreFor = (index: number) => padLeft + band * index + band / 2;
+  const baseline = yFor(0);
+
+  if (isLine) {
+    const points = series
+      .map((value, index) => `${centreFor(index).toFixed(1)},${yFor(value).toFixed(1)}`)
+      .join(' ');
+    parts.push(
+      `<polyline points="${points}" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />`,
+    );
+    series.forEach((value, index) => {
+      parts.push(
+        `<circle cx="${centreFor(index).toFixed(1)}" cy="${yFor(value).toFixed(1)}" r="3.5" fill="#4f46e5" />`,
+      );
+    });
+  } else {
+    const barWidth = Math.min(56, band * 0.6);
+    series.forEach((value, index) => {
+      const top = yFor(value);
+      const height = Math.abs(baseline - top) || 2;
+      parts.push(
+        `<rect x="${(centreFor(index) - barWidth / 2).toFixed(1)}" y="${Math.min(top, baseline).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" rx="3" fill="#4f46e5" />`,
+      );
+    });
+  }
+
+  // Category labels along the bottom, shortened so they never run together.
+  labels.slice(0, count).forEach((label, index) => {
+    const short = label.length > 12 ? `${label.slice(0, 11)}…` : label;
+    parts.push(
+      `<text x="${centreFor(index).toFixed(1)}" y="${CHART_H - padBottom + 18}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(short)}</text>`,
+    );
+  });
+
+  const ariaLabel = title || `${isLine ? 'Line' : 'Bar'} chart`;
+  return (
+    `<figure class="rt-chart">` +
+    `<svg viewBox="0 0 ${CHART_W} ${CHART_H}" role="img" aria-label="${escapeHtml(ariaLabel)}">` +
+    parts.join('') +
+    `</svg></figure>`
+  );
+}
+
 /**
  * Render teacher-authored text to sanitised HTML for `dangerouslySetInnerHTML`.
  * Returns '' for empty content, so callers can guard with a plain truthiness check.
+ *
+ * Fenced `chart` blocks are drawn to SVG by this module (numbers only) and are
+ * appended after sanitising, so the allow-list never has to accept SVG input.
  */
 export function renderRichText(source: string | null | undefined): string {
   // Imported question banks sometimes store literal \n sequences instead of real line breaks.
   const text = (source ?? '').replace(/\\r\\n|\\n|\\r/g, '\n').trim();
   if (!text) return '';
-  const html = HTML_LIKE.test(text) ? text : markdownToHtml(text);
-  return sanitizeHtml(html);
+  if (HTML_LIKE.test(text)) return sanitizeHtml(text);
+
+  const output: string[] = [];
+  let lastIndex = 0;
+  CHART_FENCE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CHART_FENCE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      output.push(sanitizeHtml(markdownToHtml(text.slice(lastIndex, match.index))));
+    }
+    output.push(renderChartFigure(match[1]));
+    lastIndex = CHART_FENCE.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    output.push(sanitizeHtml(markdownToHtml(text.slice(lastIndex))));
+  }
+  return output.join('');
 }
