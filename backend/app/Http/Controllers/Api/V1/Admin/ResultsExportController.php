@@ -9,15 +9,25 @@ use App\Models\Exam;
 use App\Models\ExamAttempt;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ResultsExportController extends Controller
 {
+    /**
+     * Attempt policy used for the per-student summary (format=summary).
+     *
+     * One row per student per examination. The row reports the student's
+     * highest-scoring COMPLETED attempt; ties are broken by the most recent
+     * submission. A student who has no completed attempt is reported from
+     * their most recent attempt and marked "Incomplete". The "Attempts"
+     * column counts every attempt in the filtered set.
+     */
+    private const ATTEMPT_POLICY = 'Best completed attempt per student per examination (highest obtained marks, ties to the latest submission); students without a completed attempt are shown from their latest attempt and marked Incomplete.';
+
     public function export(Request $request, $exam = null)
     {
         if ($exam !== null) {
@@ -92,7 +102,7 @@ class ResultsExportController extends Controller
         }
 
         $query = ExamAttempt::query()
-            ->with(['user', 'exam', 'exam.category', 'exam.department']);
+            ->with(['user.activeEnrollment.academicLevel', 'user.activeEnrollment.section', 'user.department', 'exam.category', 'exam.department']);
 
         if (! empty($filters['_teacher_exam_ids'])) {
             $query->whereIn('exam_id', $filters['_teacher_exam_ids']);
@@ -142,14 +152,212 @@ class ResultsExportController extends Controller
             });
         }
 
-        $attempts = $query->orderBy('created_at', 'desc')->get();
+        $attempts = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->get();
+
+        // One group per student per examination, with its reported attempt.
+        $groups = $this->groupAttemptsByStudent($attempts);
+        $reported = array_map(fn ($group) => $group['attempt'], $groups);
 
         $spreadsheet = new Spreadsheet();
 
-        // Sheet 1: Examination Results (detailed)
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Examination Results');
+        if ($format === 'summary') {
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Student Summary');
+            $this->writeStudentSummarySheet($sheet, $groups);
+        } else {
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Examination Results');
+            $this->writeDetailedSheet($sheet, $attempts);
+        }
 
+        // Summary sheet: always computed from the deduplicated per-student rows
+        // so a student with several attempts is never counted twice.
+        $summarySheet = $spreadsheet->createSheet();
+        $summarySheet->setTitle('Summary');
+        $this->writeSummarySheet($summarySheet, $reported, $attempts);
+
+        $this->writeSectionPerformanceSheet($spreadsheet, $reported);
+
+        // Examination Information
+        $infoSheet = $spreadsheet->createSheet();
+        $infoSheet->setTitle('Examination Information');
+        $examModel = null;
+        if (!empty($filters['exam_id'])) {
+            $examModel = Exam::with('category')->find($filters['exam_id']);
+        }
+        $appliedFilters = array_filter(
+            array_diff_key($filters, ['_teacher_exam_ids' => true]),
+            fn ($value) => $value !== null && $value !== ''
+        );
+        $appliedFilters['format'] = $format;
+
+        $infoRows = [
+            ['Field', 'Value'],
+            ['Examination Title', $examModel ? $examModel->exam_title : 'All examinations'],
+            ['Examination Category', $examModel && $examModel->category ? $examModel->category->name : 'All'],
+            ['Total Marks', $examModel ? ($examModel->total_questions ?? '') : ''],
+            ['Passing Percentage', $examModel ? ($examModel->passing_percentage ?? '') : ''],
+            ['Export Format', $format === 'summary' ? 'Per-student summary' : 'Detailed attempts'],
+            ['Attempt Policy', self::ATTEMPT_POLICY],
+            ['Rows Exported', $format === 'summary' ? count($groups) : $attempts->count()],
+            ['Attempts Matched', $attempts->count()],
+            ['Export Date', now()->format('Y-m-d H:i:s')],
+            ['Applied Filters', $this->safe(json_encode($appliedFilters))],
+        ];
+        $r = 1;
+        foreach ($infoRows as $ir) {
+            $infoSheet->fromArray($ir, null, 'A' . $r, true);
+            $r++;
+        }
+        $infoSheet->getStyle('A1:B1')->getFont()->setBold(true);
+        $infoSheet->getColumnDimension('A')->setWidth(24);
+        $infoSheet->getColumnDimension('B')->setWidth(90);
+
+        $writer = new Xlsx($spreadsheet);
+        $filename = 'examination_results_' . $format . '_' . now()->format('Ymd_His') . '.xlsx';
+
+        $response = new StreamedResponse(function () use ($writer) {
+            $writer->save('php://output');
+        });
+        $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');
+        $response->headers->set('Cache-Control', 'max-age=0');
+
+        return $response;
+    }
+
+    /**
+     * Group attempts per student per examination and pick the reported attempt.
+     *
+     * @return array<string, array{attempt: ExamAttempt, attempts: Collection}>
+     */
+    private function groupAttemptsByStudent(Collection $attempts): array
+    {
+        $groups = [];
+
+        foreach ($attempts as $attempt) {
+            // Anonymous/session-only attempts must not be merged with each other.
+            $studentKey = $attempt->user_id
+                ? 'u' . $attempt->user_id
+                : 's' . ($attempt->session_id ?? $attempt->id);
+            $key = ($attempt->exam_id ?? 0) . ':' . $studentKey;
+
+            if (! isset($groups[$key])) {
+                $groups[$key] = ['attempt' => $attempt, 'attempts' => collect()];
+            }
+
+            $groups[$key]['attempts']->push($attempt);
+
+            if ($this->isBetterAttempt($attempt, $groups[$key]['attempt'])) {
+                $groups[$key]['attempt'] = $attempt;
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Best-attempt comparison: a completed attempt beats any incomplete one,
+     * then the higher obtained marks wins, then the later submission.
+     */
+    private function isBetterAttempt(ExamAttempt $candidate, ExamAttempt $current): bool
+    {
+        $candidateCompleted = $candidate->status === 'completed';
+        $currentCompleted = $current->status === 'completed';
+
+        if ($candidateCompleted !== $currentCompleted) {
+            return $candidateCompleted;
+        }
+
+        $candidateScore = (float) ($candidate->score ?? 0);
+        $currentScore = (float) ($current->score ?? 0);
+
+        if ($candidateScore != $currentScore) {
+            return $candidateScore > $currentScore;
+        }
+
+        return $this->attemptTimestamp($candidate) > $this->attemptTimestamp($current);
+    }
+
+    private function attemptTimestamp(ExamAttempt $attempt)
+    {
+        return $attempt->completed_at
+            ?? $attempt->end_time
+            ?? $attempt->created_at
+            ?? now();
+    }
+
+    /**
+     * @param  array<string, array{attempt: ExamAttempt, attempts: Collection}>  $groups
+     */
+    private function writeStudentSummarySheet($sheet, array $groups): void
+    {
+        $headers = [
+            'No.', 'Student ID', 'Student Name', 'Department', 'Academic Level',
+            'Academic Year', 'Section', 'Examination Title', 'Category', 'Attempts',
+            'Attempt Date', 'Total Questions', 'Correct Answers', 'Incorrect Answers',
+            'Unanswered', 'Total Marks', 'Obtained Marks', 'Percentage', 'Passing %',
+            'Result Status', 'Time Taken (s)',
+        ];
+
+        $this->writeHeader($sheet, $headers);
+
+        // Rank within each examination: highest percentage first, then name.
+        uasort($groups, function ($a, $b) {
+            $examA = $a['attempt']->exam->exam_title ?? '';
+            $examB = $b['attempt']->exam->exam_title ?? '';
+            if ($examA !== $examB) {
+                return strcmp($examA, $examB);
+            }
+
+            $scoreA = (float) ($a['attempt']->score ?? 0);
+            $scoreB = (float) ($b['attempt']->score ?? 0);
+            if ($scoreA !== $scoreB) {
+                return $scoreB <=> $scoreA;
+            }
+
+            return strcmp($a['attempt']->user->name ?? '', $b['attempt']->user->name ?? '');
+        });
+
+        $row = 2;
+        $no = 1;
+        foreach ($groups as $group) {
+            $attempt = $group['attempt'];
+            $context = $this->attemptContext($attempt);
+            $exam = $context['exam'];
+            $totalQuestions = $attempt->total_questions ?? 0;
+            $percentage = (float) ($attempt->score ?? 0);
+
+            $values = [
+                $no++, $context['user']->id ?? '', $this->safe($context['user']->name ?? ''),
+                $this->safe($context['department']), $this->safe($context['level']),
+                $this->safe($context['academic_year']), $this->safe($context['section']),
+                $this->safe($exam->exam_title ?? ''),
+                $this->safe($exam && $exam->category ? $exam->category->name : ''),
+                $group['attempts']->count(),
+                $this->attemptTimestamp($attempt)->format('Y-m-d H:i:s'),
+                $totalQuestions,
+                $attempt->correct_answers ?? 0,
+                $attempt->wrong_answers ?? 0,
+                $attempt->skipped_answers ?? 0,
+                $totalQuestions,
+                $percentage,
+                $percentage,
+                $attempt->getEffectivePassMark(),
+                $this->safe($this->resultStatus($attempt)),
+                $attempt->time_taken ?? 0,
+            ];
+
+            $sheet->fromArray($values, null, 'A' . $row, true);
+            $row++;
+        }
+
+        $lastRow = max($row - 1, 2);
+        $sheet->setAutoFilter('A1:U' . $lastRow);
+    }
+
+    private function writeDetailedSheet($sheet, Collection $attempts): void
+    {
         $headers = [
             'No.', 'Student ID', 'Student Name', 'Department', 'Academic Level',
             'Academic Year', 'Section', 'Examination Title', 'Category',
@@ -163,83 +371,150 @@ class ResultsExportController extends Controller
         $row = 2;
         $no = 1;
         foreach ($attempts as $attempt) {
-            $user = $attempt->user;
-            $exam = $attempt->exam;
-            $enrollment = $user ? $user->activeEnrollment : null;
-            $levelName = $enrollment && $enrollment->academicLevel ? $enrollment->academicLevel->name : '';
-            $sectionName = $enrollment && $enrollment->section ? $enrollment->section->name : '';
-            $academicYear = $enrollment ? ($enrollment->academic_year ?? '') : '';
-            $deptName = $exam && $exam->department ? $exam->department->name : ($user && $user->department ? $user->department->name : '');
+            $context = $this->attemptContext($attempt);
+            $user = $context['user'];
+            $exam = $context['exam'];
             $totalQuestions = $attempt->total_questions ?? 0;
             $correct = $attempt->correct_answers ?? 0;
-            $wrong = $attempt->wrong_answers ?? 0;
-            $skipped = $attempt->skipped_answers ?? 0;
             $obtained = $attempt->score;
             $passing = $exam ? ($exam->passing_percentage ?? 0) : 0;
-            $totalMarks = $totalQuestions > 0 ? $totalQuestions : 0;
             $percentage = ($totalQuestions > 0) ? round(($correct / $totalQuestions) * 100, 2) : 0;
 
             $values = [
-                $no++, $user->id ?? '', $this->safe($user->name ?? ''), $this->safe($deptName), $this->safe($levelName),
-                $this->safe($academicYear), $this->safe($sectionName), $this->safe($exam->exam_title ?? ''), $this->safe($exam && $exam->category ? $exam->category->name : ''),
+                $no++, $user->id ?? '', $this->safe($user->name ?? ''), $this->safe($context['department']), $this->safe($context['level']),
+                $this->safe($context['academic_year']), $this->safe($context['section']), $this->safe($exam->exam_title ?? ''), $this->safe($exam && $exam->category ? $exam->category->name : ''),
                 $exam && $exam->created_at ? $exam->created_at->format('Y-m-d') : '',
-                $totalQuestions, $correct, $wrong, $skipped, $totalMarks, $obtained, $percentage, $passing,
+                $totalQuestions, $correct, $attempt->wrong_answers ?? 0, $attempt->skipped_answers ?? 0, $totalQuestions, $obtained, $percentage, $passing,
                 $this->safe($attempt->status), $attempt->time_taken ?? 0,
                 $attempt->end_time ? $attempt->end_time->format('Y-m-d H:i:s') : ($attempt->completed_at ? $attempt->completed_at->format('Y-m-d H:i:s') : ''),
             ];
-            $sheet->fromArray($values, null, 'A' . $row);
+            $sheet->fromArray($values, null, 'A' . $row, true);
             $row++;
         }
         $lastRow = max($row - 1, 2);
         $sheet->setAutoFilter('A1:U' . $lastRow);
-        $sheet->freezePane('A2');
+    }
 
-        // Sheet 2: Summary
-        $summarySheet = $spreadsheet->createSheet();
-        $summarySheet->setTitle('Summary');
-        $completed = $attempts->where('status', 'completed');
-        $passed = $completed->filter(function ($a) {
-            $exam = $a->exam;
-            $passing = $exam ? ($exam->passing_percentage ?? 0) : 0;
-            return ($a->score ?? 0) >= $passing;
-        });
-        $failed = $completed->diff($passed);
-        $scores = $completed->pluck('score')->filter();
-        $totalStudents = $attempts->pluck('user_id')->unique()->count();
+    /**
+     * Overall metrics plus a per-examination breakdown, computed once per
+     * student per examination from the reported attempts.
+     *
+     * @param  ExamAttempt[]  $reported
+     */
+    private function writeSummarySheet($sheet, array $reported, Collection $attempts): void
+    {
+        $completed = array_values(array_filter($reported, fn ($a) => $a->status === 'completed'));
+        $passed = array_values(array_filter($completed, fn ($a) => $a->getEffectivePassed()));
+        $failed = array_values(array_filter($completed, fn ($a) => ! $a->getEffectivePassed()));
+        $scores = array_map(fn ($a) => (float) ($a->score ?? 0), $completed);
+        $studentIds = array_filter(array_map(fn ($a) => $a->user_id, $reported));
+        $examCounts = $attempts->groupBy('exam_id')->map->count();
 
         $summaryRows = [
             ['Metric', 'Value'],
-            ['Total Students', $totalStudents],
+            ['Total Students', count(array_unique($studentIds))],
+            ['Students Reported', count($reported)],
             ['Total Attempts', $attempts->count()],
-            ['Completed Attempts', $completed->count()],
-            ['Passed', $passed->count()],
-            ['Failed', $failed->count()],
-            ['Pass Percentage', $completed->count() > 0 ? round(($passed->count() / $completed->count()) * 100, 2) . '%' : '0%'],
-            ['Average Score', $scores->count() > 0 ? round($scores->avg(), 2) : 0],
-            ['Highest Score', $scores->count() > 0 ? $scores->max() : 0],
-            ['Lowest Score', $scores->count() > 0 ? $scores->min() : 0],
+            ['Students With Completed Attempt', count($completed)],
+            ['Students With Multiple Attempts', count(array_filter($reported, fn ($a) => $examCounts[$a->exam_id] > 1))],
+            ['Passed', count($passed)],
+            ['Failed', count($failed)],
+            ['Pass Percentage', count($completed) > 0 ? round((count($passed) / count($completed)) * 100, 2) . '%' : '0%'],
+            ['Average Score', count($scores) > 0 ? round(array_sum($scores) / count($scores), 2) : 0],
+            ['Highest Score', count($scores) > 0 ? max($scores) : 0],
+            ['Lowest Score', count($scores) > 0 ? min($scores) : 0],
+            ['Attempt Policy', self::ATTEMPT_POLICY],
         ];
+
         $r = 1;
         foreach ($summaryRows as $sr) {
-            $summarySheet->fromArray($sr, null, 'A' . $r);
+            $sheet->fromArray($sr, null, 'A' . $r, true);
             $r++;
         }
-        $summarySheet->getStyle('A1:B1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:B1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:B1')->getFill()
+            ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('594FB6');
+        $sheet->getStyle('A1:B1')->getFont()->getColor()->setRGB('FFFFFF');
 
-        // Sheet 3: Section Performance (if academic grouping has data)
+        // Per-examination breakdown
+        $perExam = [];
+        foreach ($reported as $attempt) {
+            $examId = $attempt->exam_id;
+            if (! isset($perExam[$examId])) {
+                $perExam[$examId] = [
+                    'title' => $attempt->exam->exam_title ?? ('Exam #' . $examId),
+                    'students' => 0,
+                    'attempts' => $examCounts[$examId] ?? 0,
+                    'completed' => 0,
+                    'passed' => 0,
+                    'failed' => 0,
+                    'scores' => [],
+                ];
+            }
+            $perExam[$examId]['students']++;
+            if ($attempt->status === 'completed') {
+                $perExam[$examId]['completed']++;
+                $perExam[$examId]['scores'][] = (float) ($attempt->score ?? 0);
+                $attempt->getEffectivePassed()
+                    ? $perExam[$examId]['passed']++
+                    : $perExam[$examId]['failed']++;
+            }
+        }
+
+        $r += 2;
+        $sheet->fromArray(['Per-Examination Breakdown'], null, 'A' . $r, true);
+        $sheet->getStyle('A' . $r)->getFont()->setBold(true);
+        $r++;
+        $sheet->fromArray([
+            'Examination', 'Students', 'Attempts', 'Completed', 'Passed', 'Failed',
+            'Average Score', 'Highest Score', 'Lowest Score', 'Pass Rate',
+        ], null, 'A' . $r, true);
+        $sheet->getStyle('A' . $r . ':J' . $r)->getFont()->setBold(true);
+        $r++;
+
+        uasort($perExam, fn ($a, $b) => strcmp($a['title'], $b['title']));
+        foreach ($perExam as $pe) {
+            $count = count($pe['scores']);
+            $sheet->fromArray([
+                $this->safe($pe['title']),
+                $pe['students'],
+                $pe['attempts'],
+                $pe['completed'],
+                $pe['passed'],
+                $pe['failed'],
+                $count > 0 ? round(array_sum($pe['scores']) / $count, 2) : 0,
+                $count > 0 ? max($pe['scores']) : 0,
+                $count > 0 ? min($pe['scores']) : 0,
+                ($pe['passed'] + $pe['failed']) > 0 ? round(($pe['passed'] / ($pe['passed'] + $pe['failed'])) * 100, 2) . '%' : '0%',
+            ], null, 'A' . $r, true);
+            $r++;
+        }
+
+        foreach (['A' => 60, 'B' => 22, 'C' => 14, 'D' => 12, 'E' => 12, 'F' => 12, 'G' => 14, 'H' => 14, 'I' => 14, 'J' => 12] as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+    }
+
+    /**
+     * Section performance, counted once per student per examination.
+     *
+     * @param  ExamAttempt[]  $reported
+     */
+    private function writeSectionPerformanceSheet(Spreadsheet $spreadsheet, array $reported): void
+    {
         $sectionData = [];
-        foreach ($attempts as $attempt) {
-            $user = $attempt->user;
-            $enrollment = $user ? $user->activeEnrollment : null;
+        foreach ($reported as $attempt) {
+            $context = $this->attemptContext($attempt);
+            $enrollment = $context['enrollment'];
             if (!$enrollment || !$enrollment->academic_section_id) {
                 continue;
             }
             $key = $enrollment->academic_section_id;
             if (!isset($sectionData[$key])) {
                 $sectionData[$key] = [
-                    'department' => $attempt->exam && $attempt->exam->department ? $attempt->exam->department->name : '',
-                    'level' => $enrollment->academicLevel ? $enrollment->academicLevel->name : '',
-                    'section' => $enrollment->section ? $enrollment->section->name : '',
+                    'department' => $context['department'],
+                    'level' => $context['level'],
+                    'section' => $context['section'],
                     'scores' => [],
                     'pass' => 0,
                     'fail' => 0,
@@ -248,66 +523,61 @@ class ResultsExportController extends Controller
             }
             $sectionData[$key]['count']++;
             if ($attempt->status === 'completed') {
-                $sectionData[$key]['scores'][] = $attempt->score;
-                $exam = $attempt->exam;
-                $passing = $exam ? ($exam->passing_percentage ?? 0) : 0;
-                if (($attempt->score ?? 0) >= $passing) {
-                    $sectionData[$key]['pass']++;
-                } else {
-                    $sectionData[$key]['fail']++;
-                }
+                $sectionData[$key]['scores'][] = (float) ($attempt->score ?? 0);
+                $attempt->getEffectivePassed()
+                    ? $sectionData[$key]['pass']++
+                    : $sectionData[$key]['fail']++;
             }
         }
 
-        if (!empty($sectionData)) {
-            $secSheet = $spreadsheet->createSheet();
-            $secSheet->setTitle('Section Performance');
-            $this->writeHeader($secSheet, ['Department', 'Academic Level', 'Section', 'Student Count', 'Average Score', 'Pass Count', 'Fail Count', 'Pass Rate']);
-            $r = 2;
-            foreach ($sectionData as $sd) {
-                $avg = count($sd['scores']) > 0 ? round(array_sum($sd['scores']) / count($sd['scores']), 2) : 0;
-                $passRate = ($sd['pass'] + $sd['fail']) > 0 ? round(($sd['pass'] / ($sd['pass'] + $sd['fail'])) * 100, 2) . '%' : '0%';
-                $secSheet->fromArray([
-                    $sd['department'], $sd['level'], $sd['section'], $sd['count'], $avg, $sd['pass'], $sd['fail'], $passRate,
-                ], null, 'A' . $r);
-                $r++;
-            }
+        if (empty($sectionData)) {
+            return;
         }
 
-        // Sheet 4: Examination Information
-        $infoSheet = $spreadsheet->createSheet();
-        $infoSheet->setTitle('Examination Information');
-        $exam = null;
-        if (!empty($filters['exam_id'])) {
-            $exam = Exam::with('category')->find($filters['exam_id']);
-        }
-        $infoRows = [
-            ['Field', 'Value'],
-            ['Examination Title', $exam ? $exam->exam_title : 'All examinations'],
-            ['Examination Category', $exam && $exam->category ? $exam->category->name : 'All'],
-            ['Total Marks', $exam ? ($exam->total_questions ?? '') : ''],
-            ['Passing Percentage', $exam ? ($exam->passing_percentage ?? '') : ''],
-            ['Export Date', now()->format('Y-m-d H:i:s')],
-            ['Applied Filters', json_encode($filters)],
-        ];
-        $r = 1;
-        foreach ($infoRows as $ir) {
-            $infoSheet->fromArray($ir, null, 'A' . $r);
+        $secSheet = $spreadsheet->createSheet();
+        $secSheet->setTitle('Section Performance');
+        $this->writeHeader($secSheet, ['Department', 'Academic Level', 'Section', 'Student Count', 'Average Score', 'Pass Count', 'Fail Count', 'Pass Rate']);
+        $r = 2;
+        foreach ($sectionData as $sd) {
+            $avg = count($sd['scores']) > 0 ? round(array_sum($sd['scores']) / count($sd['scores']), 2) : 0;
+            $passRate = ($sd['pass'] + $sd['fail']) > 0 ? round(($sd['pass'] / ($sd['pass'] + $sd['fail'])) * 100, 2) . '%' : '0%';
+            $secSheet->fromArray([
+                $this->safe($sd['department']), $this->safe($sd['level']), $this->safe($sd['section']),
+                $sd['count'], $avg, $sd['pass'], $sd['fail'], $passRate,
+            ], null, 'A' . $r, true);
             $r++;
         }
-        $infoSheet->getStyle('A1:B1')->getFont()->setBold(true);
+    }
 
-        $writer = new Xlsx($spreadsheet);
-        $filename = 'examination_results_' . now()->format('Ymd_His') . '.xlsx';
+    /**
+     * @return array{user: ?User, exam: ?Exam, enrollment: mixed, level: string, section: string, academic_year: string, department: string}
+     */
+    private function attemptContext(ExamAttempt $attempt): array
+    {
+        $user = $attempt->user;
+        $exam = $attempt->exam;
+        $enrollment = $user ? $user->activeEnrollment : null;
 
-        $response = new StreamedResponse(function () use ($writer) {
-            $writer->save('php://output');
-        });
-        $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');
-        $response->headers->set('Cache-Control', 'max-age=0');
+        return [
+            'user' => $user,
+            'exam' => $exam,
+            'enrollment' => $enrollment,
+            'level' => $enrollment && $enrollment->academicLevel ? $enrollment->academicLevel->name : '',
+            'section' => $enrollment && $enrollment->section ? $enrollment->section->name : '',
+            'academic_year' => $enrollment ? ($enrollment->academic_year ?? '') : '',
+            'department' => $exam && $exam->department
+                ? $exam->department->name
+                : ($user && $user->department ? $user->department->name : ''),
+        ];
+    }
 
-        return $response;
+    private function resultStatus(ExamAttempt $attempt): string
+    {
+        if ($attempt->status !== 'completed') {
+            return 'Incomplete';
+        }
+
+        return $attempt->getEffectivePassed() ? 'Passed' : 'Failed';
     }
 
     private function writeHeader($sheet, array $headers): void
