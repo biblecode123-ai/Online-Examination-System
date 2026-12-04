@@ -18,8 +18,10 @@
         "laravel/telescope": "^5.21",
         "laravel/tinker": "^2.7",
         "openspout/openspout": "*",
+        "phpoffice/phpspreadsheet": "^3.10",
         "phpoffice/phpword": "^1.1",
-        "smalot/pdfparser": "*"
+        "smalot/pdfparser": "*",
+        "symfony/polyfill-php81": "^1.38"
     },
     "require-dev": {
         "barryvdh/laravel-ide-helper": "^2.15",
