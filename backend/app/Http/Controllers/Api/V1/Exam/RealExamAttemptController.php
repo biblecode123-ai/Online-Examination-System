@@ -9,7 +9,6 @@ use App\Services\RealExam\RealExamService;
 use App\Services\RealExam\RealExamSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 
 class RealExamAttemptController extends BaseController
 {
@@ -125,23 +124,13 @@ class RealExamAttemptController extends BaseController
         // content. They must travel with the questions, exactly like the
         // standard (non-Real-Exam) questions endpoint, otherwise a real-exam
         // attempt renders every question without its passage.
-        //
-        // Every optional structure is probed first: an installation whose
-        // database predates the passage or part/section schema must still open
-        // the attempt instead of failing with "A database error occurred".
-        $hasPassages = Schema::hasTable('passages')
-            && Schema::hasColumn('questions', 'passage_id');
-        $hasSections = Schema::hasTable('exam_sections')
-            && Schema::hasTable('section_questions');
-
-        $relations = ['questions.options', 'questions.instructions', 'instructions'];
-        if ($hasPassages) {
-            $relations[] = 'questions.passage.instructions';
-        }
-        if ($hasSections) {
-            $relations[] = 'sections.questions';
-        }
-        $fresh->exam->load($relations);
+        $fresh->exam->load([
+            'questions.options',
+            'questions.passage.instructions',
+            'questions.instructions',
+            'sections.questions',
+            'instructions',
+        ]);
 
         if (RealExamService::isExpired($fresh)) {
             RealExamService::finalizeExpired($fresh);
@@ -161,7 +150,7 @@ class RealExamAttemptController extends BaseController
         }
         $byId = $fresh->exam->questions->getDictionary();
 
-        $sections = ($hasSections && $fresh->exam->relationLoaded('sections') ? $fresh->exam->sections : collect())
+        $sections = $fresh->exam->sections
             ->sortBy('order')
             ->map(fn($section) => [
                 'id' => $section->id,
@@ -186,7 +175,7 @@ class RealExamAttemptController extends BaseController
             // Student-visible instruction text for this question: its own
             // instructions first, then the passage's. Shared group content is
             // grouped by the client, so only plain text is exposed here.
-            $passage = $hasPassages ? $q->passage : null;
+            $passage = $q->passage;
             $instructionText = collect()
                 ->merge($q->instructions->where('is_active', true)->sortBy('order_index')->pluck('content'))
                 ->merge($passage && $passage->instructions

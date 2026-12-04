@@ -224,10 +224,19 @@ class ExamSubmissionService
      */
     private function updateOptionStatistics($questionId, $optionId)
     {
-        $stat = OptionStatistic::firstOrNew([
+        // (question_id, option_id) is UNIQUE, but the rows are soft deletable.
+        // A trashed row still holds that key, so a plain firstOrNew() cannot
+        // see it and the following insert fails with a duplicate-entry
+        // integrity error (which surfaces as "A database error occurred" for
+        // the whole submission). Revive the trashed row instead.
+        $stat = OptionStatistic::withTrashed()->firstOrNew([
             'question_id' => $questionId,
             'option_id' => $optionId,
         ]);
+
+        if ($stat->trashed()) {
+            $stat->deleted_at = null;
+        }
 
         $stat->selected_count = ($stat->selected_count ?? 0) + 1;
         $stat->save();
