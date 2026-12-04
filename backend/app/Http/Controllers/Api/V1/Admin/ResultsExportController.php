@@ -10,6 +10,7 @@ use App\Models\ExamAttempt;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -27,6 +28,15 @@ class ResultsExportController extends Controller
      * column counts every attempt in the filtered set.
      */
     private const ATTEMPT_POLICY = 'Best completed attempt per student per examination (highest obtained marks, ties to the latest submission); students without a completed attempt are shown from their latest attempt and marked Incomplete.';
+
+    /**
+     * Question points per examination, used only to report the real maximum
+     * marks of the examination. Scores, pass marks and pass/fail decisions are
+     * read from the stored attempt fields written during result processing.
+     *
+     * @var array<int, array<int, float>>
+     */
+    private array $examQuestionPoints = [];
 
     public function export(Request $request, $exam = null)
     {
@@ -195,10 +205,11 @@ class ResultsExportController extends Controller
             ['Field', 'Value'],
             ['Examination Title', $examModel ? $examModel->exam_title : 'All examinations'],
             ['Examination Category', $examModel && $examModel->category ? $examModel->category->name : 'All'],
-            ['Total Marks', $examModel ? ($examModel->total_questions ?? '') : ''],
+            ['Total Marks', $examModel ? $this->sumQuestionPoints((int) $examModel->id) : ''],
             ['Passing Percentage', $examModel ? ($examModel->passing_percentage ?? '') : ''],
             ['Export Format', $format === 'summary' ? 'Per-student summary' : 'Detailed attempts'],
             ['Attempt Policy', self::ATTEMPT_POLICY],
+            ['Marks & Result Source', 'Total Marks is the examination maximum (sum of question points, limited to a capped attempt\'s questions). Score (%), Pass Mark (%) and Result are read from the stored attempt fields written by result processing, so partial marks are preserved and nothing is recalculated.'],
             ['Rows Exported', $format === 'summary' ? count($groups) : $attempts->count()],
             ['Attempts Matched', $attempts->count()],
             ['Export Date', now()->format('Y-m-d H:i:s')],
@@ -296,8 +307,8 @@ class ResultsExportController extends Controller
             'No.', 'Student ID', 'Student Name', 'Department', 'Academic Level',
             'Academic Year', 'Section', 'Examination Title', 'Category', 'Attempts',
             'Attempt Date', 'Total Questions', 'Correct Answers', 'Incorrect Answers',
-            'Unanswered', 'Total Marks', 'Obtained Marks', 'Percentage', 'Passing %',
-            'Result Status', 'Time Taken (s)',
+            'Unanswered', 'Total Marks', 'Score (%)', 'Pass Mark (%)', 'Result',
+            'Attempt Status', 'Time Taken (s)',
         ];
 
         $this->writeHeader($sheet, $headers);
@@ -326,7 +337,6 @@ class ResultsExportController extends Controller
             $context = $this->attemptContext($attempt);
             $exam = $context['exam'];
             $totalQuestions = $attempt->total_questions ?? 0;
-            $percentage = (float) ($attempt->score ?? 0);
 
             $values = [
                 $no++, $context['user']->id ?? '', $this->safe($context['user']->name ?? ''),
@@ -340,11 +350,11 @@ class ResultsExportController extends Controller
                 $attempt->correct_answers ?? 0,
                 $attempt->wrong_answers ?? 0,
                 $attempt->skipped_answers ?? 0,
-                $totalQuestions,
-                $percentage,
-                $percentage,
+                $this->maximumMarks($attempt),
+                (float) ($attempt->score ?? 0),
                 $attempt->getEffectivePassMark(),
                 $this->safe($this->resultStatus($attempt)),
+                $this->safe($attempt->status),
                 $attempt->time_taken ?? 0,
             ];
 
@@ -362,8 +372,8 @@ class ResultsExportController extends Controller
             'No.', 'Student ID', 'Student Name', 'Department', 'Academic Level',
             'Academic Year', 'Section', 'Examination Title', 'Category',
             'Examination Date', 'Total Questions', 'Correct Answers', 'Incorrect Answers',
-            'Unanswered', 'Total Marks', 'Obtained Marks', 'Percentage', 'Passing %',
-            'Result Status', 'Time Taken (s)', 'Submission Date',
+            'Unanswered', 'Total Marks', 'Score (%)', 'Pass Mark (%)', 'Result',
+            'Attempt Status', 'Time Taken (s)', 'Submission Date',
         ];
 
         $this->writeHeader($sheet, $headers);
@@ -376,16 +386,14 @@ class ResultsExportController extends Controller
             $exam = $context['exam'];
             $totalQuestions = $attempt->total_questions ?? 0;
             $correct = $attempt->correct_answers ?? 0;
-            $obtained = $attempt->score;
-            $passing = $exam ? ($exam->passing_percentage ?? 0) : 0;
-            $percentage = ($totalQuestions > 0) ? round(($correct / $totalQuestions) * 100, 2) : 0;
 
             $values = [
                 $no++, $user->id ?? '', $this->safe($user->name ?? ''), $this->safe($context['department']), $this->safe($context['level']),
                 $this->safe($context['academic_year']), $this->safe($context['section']), $this->safe($exam->exam_title ?? ''), $this->safe($exam && $exam->category ? $exam->category->name : ''),
                 $exam && $exam->created_at ? $exam->created_at->format('Y-m-d') : '',
-                $totalQuestions, $correct, $attempt->wrong_answers ?? 0, $attempt->skipped_answers ?? 0, $totalQuestions, $obtained, $percentage, $passing,
-                $this->safe($attempt->status), $attempt->time_taken ?? 0,
+                $totalQuestions, $correct, $attempt->wrong_answers ?? 0, $attempt->skipped_answers ?? 0,
+                $this->maximumMarks($attempt), (float) ($attempt->score ?? 0), $attempt->getEffectivePassMark(),
+                $this->safe($this->resultStatus($attempt)), $this->safe($attempt->status), $attempt->time_taken ?? 0,
                 $attempt->end_time ? $attempt->end_time->format('Y-m-d H:i:s') : ($attempt->completed_at ? $attempt->completed_at->format('Y-m-d H:i:s') : ''),
             ];
             $sheet->fromArray($values, null, 'A' . $row, true);
@@ -420,9 +428,9 @@ class ResultsExportController extends Controller
             ['Passed', count($passed)],
             ['Failed', count($failed)],
             ['Pass Percentage', count($completed) > 0 ? round((count($passed) / count($completed)) * 100, 2) . '%' : '0%'],
-            ['Average Score', count($scores) > 0 ? round(array_sum($scores) / count($scores), 2) : 0],
-            ['Highest Score', count($scores) > 0 ? max($scores) : 0],
-            ['Lowest Score', count($scores) > 0 ? min($scores) : 0],
+            ['Average Score (%)', count($scores) > 0 ? round(array_sum($scores) / count($scores), 2) : 0],
+            ['Highest Score (%)', count($scores) > 0 ? max($scores) : 0],
+            ['Lowest Score (%)', count($scores) > 0 ? min($scores) : 0],
             ['Attempt Policy', self::ATTEMPT_POLICY],
         ];
 
@@ -467,7 +475,7 @@ class ResultsExportController extends Controller
         $r++;
         $sheet->fromArray([
             'Examination', 'Students', 'Attempts', 'Completed', 'Passed', 'Failed',
-            'Average Score', 'Highest Score', 'Lowest Score', 'Pass Rate',
+            'Average Score (%)', 'Highest Score (%)', 'Lowest Score (%)', 'Pass Rate',
         ], null, 'A' . $r, true);
         $sheet->getStyle('A' . $r . ':J' . $r)->getFont()->setBold(true);
         $r++;
@@ -536,7 +544,7 @@ class ResultsExportController extends Controller
 
         $secSheet = $spreadsheet->createSheet();
         $secSheet->setTitle('Section Performance');
-        $this->writeHeader($secSheet, ['Department', 'Academic Level', 'Section', 'Student Count', 'Average Score', 'Pass Count', 'Fail Count', 'Pass Rate']);
+        $this->writeHeader($secSheet, ['Department', 'Academic Level', 'Section', 'Student Count', 'Average Score (%)', 'Pass Count', 'Fail Count', 'Pass Rate']);
         $r = 2;
         foreach ($sectionData as $sd) {
             $avg = count($sd['scores']) > 0 ? round(array_sum($sd['scores']) / count($sd['scores']), 2) : 0;
@@ -569,6 +577,36 @@ class ResultsExportController extends Controller
                 ? $exam->department->name
                 : ($user && $user->department ? $user->department->name : ''),
         ];
+    }
+
+    /**
+     * The examination's real maximum marks (sum of the question points that
+     * result processing used as its denominator). Capped attempts only cover
+     * the subset of questions they were served.
+     */
+    private function maximumMarks(ExamAttempt $attempt): float
+    {
+        return $this->sumQuestionPoints((int) $attempt->exam_id, $attempt->access_question_ids);
+    }
+
+    private function sumQuestionPoints(int $examId, ?array $allowedIds = null): float
+    {
+        if (! array_key_exists($examId, $this->examQuestionPoints)) {
+            $this->examQuestionPoints[$examId] = DB::table('exam_questions')
+                ->where('exam_id', $examId)
+                ->pluck('points', 'question_id')
+                ->map(fn ($points) => (float) ($points ?? 1))
+                ->all();
+        }
+
+        $points = $this->examQuestionPoints[$examId];
+
+        if (! empty($allowedIds) && is_array($allowedIds)) {
+            $allowed = array_flip(array_map('intval', $allowedIds));
+            $points = array_intersect_key($points, $allowed);
+        }
+
+        return round(array_sum($points), 2);
     }
 
     private function resultStatus(ExamAttempt $attempt): string
