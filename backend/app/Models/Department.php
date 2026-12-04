@@ -40,6 +40,11 @@ class Department extends Model
         return $this->hasMany(Exam::class);
     }
 
+    public function academicLevels()
+    {
+        return $this->hasMany(AcademicLevel::class, 'department_id');
+    }
+
     public function blueprints()
     {
         return $this->hasMany(Blueprint::class);

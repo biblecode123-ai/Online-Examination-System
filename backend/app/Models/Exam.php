@@ -68,6 +68,7 @@ class Exam extends Model
         'description',
         'category_id',
         'department_id',
+        'academic_assignment',
         'course_id',
         'password',
         'total_time',
@@ -92,6 +93,7 @@ class Exam extends Model
         'active_from' => 'datetime',
         'active_until' => 'datetime',
         'real_exam_settings' => 'array',
+        'academic_assignment' => 'array',
         'lifecycle_changed_at' => 'datetime',
     ];
 

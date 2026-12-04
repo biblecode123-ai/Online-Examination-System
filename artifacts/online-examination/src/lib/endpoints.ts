@@ -1188,6 +1188,67 @@ export const teacherApi = {
 };
 
 // ---------------------------------------------------------------------------
+// Academic Organization
+// ---------------------------------------------------------------------------
+
+export const academicApi = {
+  async getSettings(signal?: AbortSignal) {
+    return apiRequest<any>('/v1/academic/settings', { signal });
+  },
+  async updateSettings(data: Record<string, unknown>) {
+    return apiRequest<any>('/v1/academic/settings', { method: 'PUT', body: data });
+  },
+  async listLevels(params?: { department_id?: number; is_active?: boolean }, signal?: AbortSignal) {
+    return apiRequest<any>('/v1/academic/levels', { query: params ?? {}, signal });
+  },
+  async createLevel(data: Record<string, unknown>) {
+    return apiRequest<any>('/v1/academic/levels', { method: 'POST', body: data });
+  },
+  async updateLevel(id: number, data: Record<string, unknown>) {
+    return apiRequest<any>(`/v1/academic/levels/${id}`, { method: 'PUT', body: data });
+  },
+  async deleteLevel(id: number) {
+    await apiRequest(`/v1/academic/levels/${id}`, { method: 'DELETE' });
+  },
+  async listSections(params?: { academic_level_id?: number; is_active?: boolean }, signal?: AbortSignal) {
+    return apiRequest<any>('/v1/academic/sections', { query: params ?? {}, signal });
+  },
+  async createSection(data: Record<string, unknown>) {
+    return apiRequest<any>('/v1/academic/sections', { method: 'POST', body: data });
+  },
+  async updateSection(id: number, data: Record<string, unknown>) {
+    return apiRequest<any>(`/v1/academic/sections/${id}`, { method: 'PUT', body: data });
+  },
+  async deleteSection(id: number) {
+    await apiRequest(`/v1/academic/sections/${id}`, { method: 'DELETE' });
+  },
+  async listEnrollments(params?: Record<string, unknown>, signal?: AbortSignal) {
+    return apiRequest<any>('/v1/academic/enrollments', { query: params ?? {}, signal });
+  },
+  async enroll(data: Record<string, unknown>) {
+    return apiRequest<any>('/v1/academic/enrollments', { method: 'POST', body: data });
+  },
+  async bulkEnroll(data: Record<string, unknown>) {
+    return apiRequest<any>('/v1/academic/enrollments/bulk', { method: 'POST', body: data });
+  },
+  async transfer(id: number, data: Record<string, unknown>) {
+    return apiRequest<any>(`/v1/academic/enrollments/${id}/transfer`, { method: 'PUT', body: data });
+  },
+  async promote(id: number, data: Record<string, unknown>) {
+    return apiRequest<any>(`/v1/academic/enrollments/${id}/promote`, { method: 'PUT', body: data });
+  },
+  async history(userId: number, signal?: AbortSignal) {
+    return apiRequest<any>(`/v1/academic/enrollments/history/${userId}`, { signal });
+  },
+  async assignExam(examId: number, targetType: string, targetIds: number[] = []) {
+    return apiRequest<any>(`/v1/exams/${examId}/academic-assign`, {
+      method: 'POST',
+      body: { target_type: targetType, target_ids: targetIds },
+    });
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Shared helpers derived from backend-exposed fields only
 // ---------------------------------------------------------------------------
 

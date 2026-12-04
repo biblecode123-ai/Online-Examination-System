@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use App\Models\StudentEnrollment;
 
 /**
  * App\Models\User
@@ -587,6 +588,19 @@ public function hasLinkedTelegram(): bool
     public function department()
     {
         return $this->belongsTo(Department::class);
+    }
+
+    /**
+     * Academic organization enrollments for this user.
+     */
+    public function enrollments()
+    {
+        return $this->hasMany(StudentEnrollment::class, 'user_id');
+    }
+
+    public function activeEnrollment()
+    {
+        return $this->hasOne(StudentEnrollment::class, 'user_id')->where('enrollment_status', 'active')->latestOfMany();
     }
 
     /**
