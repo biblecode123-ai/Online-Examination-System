@@ -39,8 +39,64 @@ class ResultsExportController extends Controller
 
         $format = $filters['format'] ?? 'detailed';
 
+        $actor = $request->user();
+        $isTeacher = $actor->hasRole('teacher');
+        $isAdmin = $actor->hasRole('admin');
+
+        if (! $isTeacher && ! $isAdmin) {
+            abort(403, 'You are not authorized to export examination results.');
+        }
+
+        // Teachers may only export examinations they own, and must name one.
+        if ($isTeacher) {
+            if (empty($filters['exam_id'])) {
+                abort(403, 'Teachers must select an examination they own.');
+            }
+            $ownsExam = Exam::where('id', $filters['exam_id'])
+                ->where('created_by', $actor->id)
+                ->exists();
+            if (! $ownsExam) {
+                abort(403, 'You may only export examinations you created.');
+            }
+            $filters['_teacher_exam_ids'] = Exam::where('created_by', $actor->id)->pluck('id')->all();
+        }
+
+        // Department-scoped admins (those assigned a department) may only export
+        // within that department. A null department_id means a global admin.
+        if ($isAdmin && ! empty($actor->department_id)) {
+            $scopeDeptId = (int) $actor->department_id;
+
+            if (! empty($filters['department_id']) && (int) $filters['department_id'] !== $scopeDeptId) {
+                abort(403, 'You may only export results for your own department.');
+            }
+            $filters['department_id'] = $scopeDeptId;
+
+            if (! empty($filters['academic_level_id'])) {
+                $levelInScope = AcademicLevel::where('id', $filters['academic_level_id'])
+                    ->where('department_id', $scopeDeptId)
+                    ->exists();
+                if (! $levelInScope) {
+                    abort(403, 'The selected academic level is outside your department.');
+                }
+            }
+
+            if (! empty($filters['academic_section_id'])) {
+                $sectionInScope = AcademicSection::where('id', $filters['academic_section_id'])
+                    ->whereHas('academicLevel', function ($q) use ($scopeDeptId) {
+                        $q->where('department_id', $scopeDeptId);
+                    })->exists();
+                if (! $sectionInScope) {
+                    abort(403, 'The selected section is outside your department.');
+                }
+            }
+        }
+
         $query = ExamAttempt::query()
             ->with(['user', 'exam', 'exam.category', 'exam.department']);
+
+        if (! empty($filters['_teacher_exam_ids'])) {
+            $query->whereIn('exam_id', $filters['_teacher_exam_ids']);
+        }
 
         if (!empty($filters['exam_id'])) {
             $query->where('exam_id', $filters['exam_id']);
