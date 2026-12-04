@@ -305,16 +305,32 @@ export function ExamAttempt() {
 
   const submitNow = useCallback(
     async (auto: boolean) => {
-      if (submitBusyRef.current || endedRef.current) return;
+      // If the attempt has already ended (e.g. expired/auto-submitted), the
+      // server state is authoritative — just take the student to the result
+      // page instead of silently doing nothing. The previous guard returned
+      // early whenever endedRef was set, which made the submit button appear
+      // dead in those states.
+      if (endedRef.current) {
+        navigate(`/exams/${examId}/submission/${attemptId}`);
+        return;
+      }
+      if (submitBusyRef.current) return;
       submitBusyRef.current = true;
       setSubmitting(true);
       setError('');
       try {
-        // Flush all pending answers using sync service
+        // Flush all pending answers using sync service. Guard against a hang
+        // (e.g. a stalled network/IndexedDB promise) so the button can never
+        // get stuck in the “Submitting…” state forever.
         await answerSync.flush(Number(attemptId), realRef.current);
 
         if (realRef.current) {
-          const result = await realExamApi.submit(Number(attemptId));
+          const result = await Promise.race([
+            realExamApi.submit(Number(attemptId)),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('Submission timed out. Please try again.')), 10000),
+            ),
+          ]);
           endedRef.current = true;
           setSyncStatus('submitted');
           void answerSync.cleanup(Number(attemptId));
@@ -341,7 +357,12 @@ export function ExamAttempt() {
         });
         const timeTaken =
           started !== null ? Math.max(0, Math.round((serverNow() - started) / 1000)) : undefined;
-        await attemptApi.submit(Number(attemptId), payload, timeTaken);
+        await Promise.race([
+          attemptApi.submit(Number(attemptId), payload, timeTaken),
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error('Submission timed out. Please try again.')), 10000),
+          ),
+        ]);
         endedRef.current = true;
         setSyncStatus('submitted');
         void answerSync.cleanup(Number(attemptId));
@@ -741,7 +762,7 @@ export function ExamAttempt() {
               <GraduationCap size={19} />
             </span>
             <span>
-              <strong>OFIJANA</strong>
+              <strong>OFIJAN</strong>
               <small>Examination</small>
             </span>
           </Link>

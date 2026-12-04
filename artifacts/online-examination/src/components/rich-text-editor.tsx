@@ -36,27 +36,9 @@ const ACTIONS: ToolbarAction[] = [
   { label: 'Bulleted list', kind: 'prefix', value: '- ', icon: List },
   { label: 'Numbered list', kind: 'prefix', value: '1. ', icon: ListOrdered },
   { label: 'Quote', kind: 'prefix', value: '> ', icon: Quote },
-  {
-    label: 'Table',
-    kind: 'insert',
-    value:
-      '| Item | Value |\n| --- | --- |\n| Row 1 |  |\n| Row 2 |  |',
-    icon: Table,
-  },
-  {
-    label: 'Chart',
-    kind: 'insert',
-    // The renderer draws this block as an SVG chart; swap `bar` for `line`.
-    value: [
-      '```chart',
-      '{"type":"bar","title":"Chart title","labels":["2023","2024","2025"],"values":[12,18,25]}',
-      '```',
-    ].join('\n'),
-    icon: BarChart3,
-  },
   { label: 'Code block', kind: 'wrap', value: '```', icon: Code },
   { label: 'Link', kind: 'insert', value: '[link text](https://example.com)', icon: Link2 },
-  { label: 'Image', kind: 'insert', value: '![describe the image](https://â€¦)', icon: ImageIcon },
+  { label: 'Image', kind: 'insert', value: '![describe the image](https://…)', icon: ImageIcon },
   { label: 'Divider', kind: 'insert', value: '---', icon: Minus },
 ];
 
@@ -97,7 +79,7 @@ function applyAction(
 /**
  * Plain-textarea editor with a markdown-lite formatting toolbar and a live
  * preview, used for reading passages (which may carry tables, headings, lists
- * and images that the question refers to). The stored value stays plain text â€”
+ * and images that the question refers to). The stored value stays plain text —
  * `renderRichText` turns it into sanitised HTML everywhere it is displayed.
  */
 export function RichTextEditor({
@@ -119,6 +101,14 @@ export function RichTextEditor({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [imageError, setImageError] = useState('');
+  const [showTableDialog, setShowTableDialog] = useState(false);
+  const [tableRows, setTableRows] = useState(3);
+  const [tableCols, setTableCols] = useState(3);
+  const [showChartDialog, setShowChartDialog] = useState(false);
+  const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
+  const [chartTitle, setChartTitle] = useState('Chart title');
+  const [chartLabels, setChartLabels] = useState('2023, 2024, 2025');
+  const [chartValues, setChartValues] = useState('12, 18, 25');
   const previewId = useId();
 
   const run = (action: ToolbarAction) => {
@@ -130,6 +120,125 @@ export function RichTextEditor({
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(result.caret, result.caret);
+    });
+  };
+
+  const isSeparatorRow = (cells: string[]) =>
+    cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+
+  const transformTable = (op: 'addRow' | 'addCol' | 'removeRow' | 'removeCol') => {
+    const el = textareaRef.current;
+    if (!el) return;
+    // Use the start of any selection so a highlighted range still resolves
+    // to the table that contains it.
+    const caret = Math.min(el.selectionStart ?? value.length, el.selectionEnd ?? value.length);
+    const lines = value.split('\n');
+    let idx = 0, pos = 0;
+    while (idx < lines.length && pos + lines[idx].length + 1 <= caret) {
+      pos += lines[idx].length + 1;
+      idx++;
+    }
+    if (idx >= lines.length) idx = Math.max(0, lines.length - 1);
+    // Bail out cleanly when the caret is not on a table row.
+    if (!lines[idx] || !lines[idx].trim() || !lines[idx].includes('|')) return;
+    let start = idx, end = idx;
+    while (start > 0 && lines[start - 1].trim() !== '' && lines[start - 1].includes('|')) start--;
+    while (end < lines.length - 1 && lines[end + 1].trim() !== '' && lines[end + 1].includes('|')) end++;
+    const block = lines.slice(start, end + 1);
+    if (block.length < 2) return;
+    // Validate that this is actually a table (header + separator).
+    const headerCells = block[0].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    const sepCells = block[1].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    if (headerCells.length === 0 || !sepCells.every((c) => /^:?-{2,}:?$/.test(c))) return;
+
+    const parsed = block.map((line) => {
+      const lead = (line.match(/^\s*/) || [''])[0];
+      const trimmed = line.trim();
+      const inner =
+        trimmed.startsWith('|') && trimmed.endsWith('|')
+          ? trimmed.slice(1, -1)
+          : trimmed;
+      const cells = inner.split('|').map((c) => c.trim());
+      return { lead, cells };
+    });
+
+    const cols = parsed[0].cells.length;
+    let newParsed: { lead: string; cells: string[] }[];
+
+    if (op === 'addRow') {
+      newParsed = [
+        ...parsed,
+        { lead: parsed[parsed.length - 1].lead, cells: Array(cols).fill('') },
+      ];
+    } else if (op === 'removeRow') {
+      newParsed = parsed.length > 2 ? parsed.slice(0, -1) : parsed;
+    } else if (op === 'addCol') {
+      newParsed = parsed.map((row) => {
+        const cells = [...row.cells];
+        cells.push(isSeparatorRow(row.cells) ? '---' : '');
+        return { lead: row.lead, cells };
+      });
+    } else {
+      // removeCol
+      newParsed = parsed.map((row) => {
+        if (row.cells.length <= 1) return row;
+        return { lead: row.lead, cells: row.cells.slice(0, -1) };
+      });
+    }
+
+    const rebuild = (row: { lead: string; cells: string[] }) =>
+      row.lead + '| ' + row.cells.join(' | ') + ' |';
+
+    const newBlock = newParsed.map(rebuild);
+    const newLines = [...lines.slice(0, start), ...newBlock, ...lines.slice(end + 1)];
+    onChange(newLines.join('\n'));
+    requestAnimationFrame(() => {
+      const target = textareaRef.current;
+      if (!target) return;
+      target.focus();
+      target.setSelectionRange(caret, caret);
+    });
+  };
+
+  const insertChart = () => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    const labels = chartLabels.split(',').map((s) => s.trim()).filter(Boolean);
+    const values = chartValues.split(',').map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n));
+    const payload = JSON.stringify({ type: chartType, title: chartTitle, labels, values });
+    const snippet = ['```chart', payload, '```'].join('\n');
+    onChange(`${value.slice(0, start)}${snippet}${value.slice(end)}`);
+    setShowChartDialog(false);
+    requestAnimationFrame(() => {
+      const target = textareaRef.current;
+      if (!target) return;
+      target.focus();
+      const caret = start + snippet.length;
+      target.setSelectionRange(caret, caret);
+    });
+  };
+
+  const insertTable = () => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    const cols = Math.max(1, Math.min(tableCols, 12));
+    const rows = Math.max(1, Math.min(tableRows, 20));
+    const header = '| ' + Array.from({ length: cols }, (_, i) => `Column ${i + 1}`).join(' | ') + ' |';
+    const sep = '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |';
+    const body = Array.from({ length: rows }, (_, r) =>
+      '| ' + Array.from({ length: cols }, () => '').join(' | ') + ' |',
+    ).join('\n');
+    const snippet = `${header}\n${sep}\n${body}`;
+    onChange(`${value.slice(0, start)}${snippet}${value.slice(end)}`);
+    setShowTableDialog(false);
+    requestAnimationFrame(() => {
+      const target = textareaRef.current;
+      if (!target) return;
+      target.focus();
+      const caret = start + snippet.length;
+      target.setSelectionRange(caret, caret);
     });
   };
 
@@ -146,7 +255,7 @@ export function RichTextEditor({
       return;
     }
     if (file.size > 1_500_000) {
-      setImageError('Image is larger than 1.5 MB â€” use a smaller file or link it by URL.');
+      setImageError('Image is larger than 1.5 MB — use a smaller file or link it by URL.');
       return;
     }
     setImageError('');
@@ -183,6 +292,7 @@ export function RichTextEditor({
             onClick={() => run(action)}
           >
             <action.icon size={14} />
+            <span className="rte-button-label">{action.label}</span>
           </button>
         ))}
         <button
@@ -193,6 +303,7 @@ export function RichTextEditor({
           onClick={() => imageInputRef.current?.click()}
         >
           <ImagePlus size={14} />
+          <span className="rte-button-label">Image file</span>
         </button>
         <input
           ref={imageInputRef}
@@ -205,6 +316,38 @@ export function RichTextEditor({
             e.target.value = '';
           }}
         />
+        <button
+          type="button"
+          className="rte-button"
+          title="Insert table"
+          aria-label="Insert table"
+          onClick={() => setShowTableDialog(true)}
+        >
+          <Table size={14} />
+          <span className="rte-button-label">Table</span>
+        </button>
+        <button
+          type="button"
+          className="rte-button"
+          title="Insert chart"
+          aria-label="Insert chart"
+          onClick={() => setShowChartDialog(true)}
+        >
+          <BarChart3 size={14} />
+          <span className="rte-button-label">Chart</span>
+        </button>
+        <button type="button" className="rte-button" title="Add row" aria-label="Add row" onClick={() => transformTable('addRow')}>
+          <span className="rte-button-label">+Row</span>
+        </button>
+        <button type="button" className="rte-button" title="Remove row" aria-label="Remove row" onClick={() => transformTable('removeRow')}>
+          <span className="rte-button-label">-Row</span>
+        </button>
+        <button type="button" className="rte-button" title="Add column" aria-label="Add column" onClick={() => transformTable('addCol')}>
+          <span className="rte-button-label">+Col</span>
+        </button>
+        <button type="button" className="rte-button" title="Remove column" aria-label="Remove column" onClick={() => transformTable('removeCol')}>
+          <span className="rte-button-label">-Col</span>
+        </button>
         <button
           type="button"
           className={`rte-button rte-preview-toggle${showPreview ? ' is-active' : ''}`}
@@ -249,6 +392,86 @@ export function RichTextEditor({
         <small className="field-error" role="alert">
           {imageError}
         </small>
+      )}
+
+      {showTableDialog && (
+        <div className="rte-dialog-scrim" role="dialog" aria-modal="true" aria-label="Insert table">
+          <div className="rte-dialog">
+            <h3>Insert table</h3>
+            <label>
+              Rows
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={tableRows}
+                onChange={(e) => setTableRows(Number(e.target.value) || 1)}
+              />
+            </label>
+            <label>
+              Columns
+              <input
+                type="number"
+                min={1}
+                max={12}
+                value={tableCols}
+                onChange={(e) => setTableCols(Number(e.target.value) || 1)}
+              />
+            </label>
+            <div className="rte-dialog-actions">
+              <button type="button" className="rte-button" onClick={() => setShowTableDialog(false)}>
+                Cancel
+              </button>
+              <button type="button" className="rte-button" onClick={insertTable}>
+                Insert
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showChartDialog && (
+        <div className="rte-dialog-scrim" role="dialog" aria-modal="true" aria-label="Insert chart">
+          <div className="rte-dialog">
+            <h3>Insert chart</h3>
+            <label>
+              Type
+              <select value={chartType} onChange={(e) => setChartType(e.target.value as 'bar' | 'line')}>
+                <option value="bar">Bar</option>
+                <option value="line">Line</option>
+              </select>
+            </label>
+            <label>
+              Title
+              <input value={chartTitle} onChange={(e) => setChartTitle(e.target.value)} />
+            </label>
+            <label>
+              Labels (comma separated)
+              <input value={chartLabels} onChange={(e) => setChartLabels(e.target.value)} />
+            </label>
+            <label>
+              Values (comma separated)
+              <input value={chartValues} onChange={(e) => setChartValues(e.target.value)} />
+            </label>
+            <div className="rte-chart-preview" aria-label="Chart preview">
+              {(() => {
+                const vals = chartValues.split(',').map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n));
+                const max = Math.max(1, ...vals);
+                return vals.map((v, i) => (
+                  <div key={i} className="rte-chart-bar" style={{ height: `${(v / max) * 100}%` }} title={String(v)} />
+                ));
+              })()}
+            </div>
+            <div className="rte-dialog-actions">
+              <button type="button" className="rte-button" onClick={() => setShowChartDialog(false)}>
+                Cancel
+              </button>
+              <button type="button" className="rte-button" onClick={insertChart}>
+                Insert
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

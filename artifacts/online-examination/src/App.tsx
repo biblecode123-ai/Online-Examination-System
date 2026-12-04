@@ -233,7 +233,7 @@ function PortalShell({ children }: { children: React.ReactNode }) {
             <GraduationCap size={21} />
           </span>
           <span>
-            <strong>OFIJANA</strong>
+            <strong>OFIJAN</strong>
             <small>Online Examination System</small>
           </span>
         </Link>
@@ -306,8 +306,9 @@ function PortalShell({ children }: { children: React.ReactNode }) {
         <div className="content-area">{children}</div>
 
         <footer className="footer">
-          <span>OFIJANA · Online Examination System</span>
-          <span>Powered by OFIJANA Examination Server</span>
+          <span className="footer-brand">OFIJAN · Online Examination System</span>
+          <span className="footer-copy">© {new Date().getFullYear()} OFIJAN. All rights reserved.</span>
+          <span className="footer-powered">Powered by OFIJAN Examination Server · Secure exam portal</span>
         </footer>
       </main>
     </div>

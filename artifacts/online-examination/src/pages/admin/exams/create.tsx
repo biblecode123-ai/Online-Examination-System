@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, type RouteComponentProps } from 'wouter';
 import {
   ArrowLeft,
   CheckSquare,
@@ -33,7 +33,14 @@ const DEFAULT_INSTRUCTIONS = `1. Ensure you are in a quiet environment with a st
  * description, exam-level instructions, one or more departments, duration (1â480 min),
  * passing percentage, and a REQUIRED password; every exam is born as a draft.
  */
-export function AdminExamCreate() {
+export interface AdminExamCreateProps extends Partial<RouteComponentProps> {
+  basePath?: string;
+  portalLabel?: string;
+}
+
+export function AdminExamCreate(props?: AdminExamCreateProps) {
+  const basePath = props?.basePath ?? '/admin';
+  const portalLabel = props?.portalLabel ?? 'ADMIN PORTAL';
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
 
@@ -162,7 +169,7 @@ export function AdminExamCreate() {
     },
     onSuccess: (exam) => {
       queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
-      setLocation(`/admin/exams/${exam.id}`);
+      setLocation(`${basePath}/exams/${exam.id}`);
     },
   });
 
@@ -197,11 +204,11 @@ export function AdminExamCreate() {
   return (
     <div className="page">
       <PageTitle
-        eyebrow="ADMIN PORTAL / EXAMS"
+        eyebrow={`${portalLabel} / EXAMS`}
         title="Create an official examination"
         detail="Real Exam category Â· saved as a draft until you publish it"
         action={
-          <Link href="/admin/exams" className="button button-secondary">
+          <Link href={`${basePath}/exams`} className="button button-secondary">
             <ArrowLeft size={15} /> Back to exams
           </Link>
         }
@@ -612,7 +619,7 @@ export function AdminExamCreate() {
         </div>
 
         <div className="form-actions">
-          <Link href="/admin/exams" className="button button-secondary">
+          <Link href={`${basePath}/exams`} className="button button-secondary">
             Cancel
           </Link>
           <button

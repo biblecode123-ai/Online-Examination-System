@@ -76,7 +76,7 @@ export function Login() {
             <GraduationCap size={22} />
           </span>
           <span>
-            <strong>OFIJANA</strong>
+            <strong>OFIJAN</strong>
             <small>Online examination system</small>
           </span>
         </div>
@@ -92,7 +92,7 @@ export function Login() {
           </p>
           <div className="login-assurance">
             <ShieldCheck size={18} />
-            <span>Every sign-in is verified by the OFIJANA examination server.</span>
+            <span>Every sign-in is verified by the OFIJAN examination server.</span>
           </div>
         </div>
         {/* An exam booklet's answer sheet — the one decorative moment. */}
@@ -189,6 +189,12 @@ export function Login() {
           </div>
         </form>
       </div>
+
+      <footer className="login-footer" role="contentinfo">
+        <span className="footer-brand">OFIJAN · Online Examination System</span>
+        <span className="footer-copy">© {new Date().getFullYear()} OFIJAN. All rights reserved.</span>
+        <span className="footer-powered">Powered by OFIJAN Examination Server · Secure exam portal</span>
+      </footer>
     </div>
   );
 }

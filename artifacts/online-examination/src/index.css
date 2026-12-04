@@ -4,7 +4,7 @@
 @plugin "@tailwindcss/typography";
 
 :root {
-  /* OFIJANA brand */
+  /* OFIJAN brand */
   --brand-primary: #594FB6;
   --brand-primary-hover: #453B98;
   --brand-primary-active: #372F7A;
@@ -57,7 +57,7 @@
   --button-outline: rgba(31, 41, 55, 0.1);
   --radius: 10px;
 
-  /* Legacy aliases mapped to OFIJANA tokens */
+  /* Legacy aliases mapped to OFIJAN tokens */
   --violet: var(--brand-primary);
   --violet-hover: var(--brand-primary-hover);
   --violet-active: var(--brand-primary-active);
@@ -684,14 +684,59 @@ select:focus-visible {
 }
 
 .footer {
-  padding: 16px 36px 24px;
+  padding: 18px 36px 24px;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 24px;
   color: var(--text-secondary);
   font-size: 12px;
   border-top: 1px solid var(--border);
   margin-top: auto;
+  background: var(--surface, transparent);
+}
+
+.footer-brand {
+  font-weight: 600;
+  color: var(--text-primary, var(--text-secondary));
+  letter-spacing: 0.02em;
+}
+
+.footer-copy {
+  opacity: 0.85;
+}
+
+.footer-powered {
+  opacity: 0.8;
+}
+
+.login-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 18px 24px;
+  margin-top: 24px;
+  border-top: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  color: var(--text-secondary);
+  font-size: 12px;
+  background: var(--surface, transparent);
+}
+
+.login-footer .footer-brand {
+  font-weight: 600;
+  color: var(--text-primary, var(--text-secondary));
+  letter-spacing: 0.02em;
+}
+
+.login-footer .footer-copy {
+  opacity: 0.85;
+}
+
+.login-footer .footer-powered {
+  opacity: 0.8;
 }
 
 /* ===========================================================================
@@ -1549,6 +1594,8 @@ select:focus-visible {
   margin-top: 18px;
   line-height: 1.5;
 }
+
+
 
 /* ===========================================================================
    Real-Examination Interface (Section F)
@@ -7889,4 +7936,74 @@ td[data-testid^="row-marks-"] .marks-flag-mark {
   .docx-actions-note {
     display: none;
   }
+}
+
+.rte-button-label {
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+
+.rte-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.rte-dialog {
+  background: var(--surface, #fff);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 240px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.rte-dialog h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.rte-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.rte-dialog input {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.rte-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rte-chart-preview {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 80px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted, rgba(0, 0, 0, 0.03));
+}
+
+.rte-chart-bar {
+  flex: 1;
+  background: var(--brand-primary, #594fb6);
+  border-radius: 2px 2px 0 0;
+  min-height: 2px;
 }

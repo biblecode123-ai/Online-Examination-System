@@ -17,7 +17,6 @@ import {
   X,
 } from 'lucide-react';
 import { adminExamApi, type AdminQuestionInput } from '../../../lib/endpoints';
-import { resolveQuestionImage } from '../../../lib/api';
 import { ConfirmDialog, ErrorBox, LoadingBlock, NoticeBanner, Status } from '../../../components/shell';
 import { RichTextEditor } from '../../../components/rich-text-editor';
 import {
@@ -709,51 +708,11 @@ function QuestionDialog({
   }, [passages, passageSearch]);
 
   const attachedPassage = passages.find((passage) => String(passage.id) === form.passage_id);
-  // Existing questions return a storage-relative path; freshly picked files are data URLs.
-  const imagePreviewSrc = resolveQuestionImage(form.question_image);
 
   const serverErrors =
     saveMutation.error instanceof Error && 'errors' in saveMutation.error
       ? (saveMutation.error as { errors?: Record<string, string[]> }).errors
       : undefined;
-
-  /**
-   * Insert a picked picture into the question text.
-   *
-   * The separate `question_image` column stores a path on the API host, and the
-   * API does not serve those files back — such pictures never reach the preview
-   * or the student. A data URL carried by the question text itself renders
-   * everywhere the question is shown, so the picker appends markdown there.
-   */
-  const insertQuestionImage = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setClientError('Choose an image file (PNG, JPEG, GIF or WebP).');
-      return;
-    }
-    if (file.size > 1_500_000) {
-      setClientError('Image is larger than 1.5 MB — use a smaller file or link it by URL.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const src = String(reader.result ?? '');
-      if (!src) {
-        setClientError('That image could not be read.');
-        return;
-      }
-      const alt = file.name.replace(/\.[^.]+$/, '').replace(/[[\]()]/g, ' ').trim() || 'figure';
-      const snippet = `![${alt}](${src})`;
-      setClientError(null);
-      setForm((prev) => ({
-        ...prev,
-        question_text: prev.question_text.trim()
-          ? `${prev.question_text.replace(/\s+$/, '')}\n\n${snippet}`
-          : snippet,
-      }));
-    };
-    reader.onerror = () => setClientError('That image could not be read.');
-    reader.readAsDataURL(file);
-  };
 
   return (
     <div className="dialog-scrim" role="presentation">
@@ -1061,40 +1020,13 @@ function QuestionDialog({
 
             {showSharedMedia && (
             <div className="form-group span-2">
-              <label htmlFor="q-image">Add a picture to the question</label>
-              <input
-                id="q-image"
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) insertQuestionImage(file);
-                  // Allow picking the same file again after a failed attempt.
-                  e.target.value = '';
-                }}
-                data-testid="input-question-image"
-              />
               <small className="field-hint">
-                The picture is inserted into the question text above, so it displays in the
-                preview and for students.
+                To add a picture, use the image button in the question text toolbar above
+                (it inserts the picture directly into the question). The separate image
+                upload has been removed to avoid duplicates.
               </small>
-              {imagePreviewSrc && (
-                <img
-                  src={imagePreviewSrc}
-                  alt="preview"
-                  style={{ maxWidth: 240, marginTop: 8, borderRadius: 8 }}
-                />
-              )}
-              {form.question_image && !form.question_image.startsWith('data:') && (
-                <small className="field-hint" data-testid="question-stored-image-note">
-                  This question also has an older image file saved on the API, which the preview
-                  cannot load. The picture in the question text is what students will see.
-                </small>
-              )}
             </div>
             )}
-
-
 
             {/* ─── Multiple Choice Options ─── */}
             {isOptionsType && (

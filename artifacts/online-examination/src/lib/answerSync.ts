@@ -176,16 +176,28 @@ class AnswerSyncService {
   /**
    * Synchronize pending answers for an attempt.
    */
-  async sync(attemptId: number, isRealExam: boolean): Promise<void> {
-    // Prevent overlapping sync requests for the same attempt
-    if (this.syncInProgress.has(attemptId)) return;
+  async sync(attemptId: number, isRealExam: boolean, force: boolean = false): Promise<void> {
+    // Prevent overlapping sync requests for the same attempt. When forced
+    // (e.g. during flush before submission), wait for an in-flight sync to
+    // finish instead of silently skipping it.
+    if (this.syncInProgress.has(attemptId)) {
+      if (!force) return;
+      // Wait briefly for the in-flight sync to complete.
+      for (let i = 0; i < 20 && this.syncInProgress.has(attemptId); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (this.syncInProgress.has(attemptId)) return;
+    }
 
-    // Check minimum sync interval (throttle)
-    const lastSync = this.lastSyncTime.get(attemptId) || 0;
-    const elapsed = Date.now() - lastSync;
-    const minInterval = (this.config.min_sync_interval_seconds || 10) * 1000;
-    if (elapsed < minInterval && elapsed > 0) {
-      return;
+    // Check minimum sync interval (throttle). Forced syncs bypass the throttle
+    // so pending answers are actually sent before submission.
+    if (!force) {
+      const lastSync = this.lastSyncTime.get(attemptId) || 0;
+      const elapsed = Date.now() - lastSync;
+      const minInterval = (this.config.min_sync_interval_seconds || 10) * 1000;
+      if (elapsed < minInterval && elapsed > 0) {
+        return;
+      }
     }
 
     // Get unsynced answers
@@ -319,10 +331,19 @@ class AnswerSyncService {
       this.timeBasedTimers.delete(attemptId);
     }
 
-    // Sync all pending answers immediately
-    const unsyncedAnswers = await answerPersistence.getUnsyncedAnswers(attemptId);
-    if (unsyncedAnswers.length > 0) {
-      await this.sync(attemptId, isRealExam);
+    // Sync all pending answers immediately (forced: bypass throttle). Wrapped
+    // so a failure in local persistence or the network never leaves the
+    // caller hanging; sync() already retries internally.
+    try {
+      const unsyncedAnswers = await answerPersistence.getUnsyncedAnswers(attemptId);
+      if (unsyncedAnswers.length > 0) {
+        await this.sync(attemptId, isRealExam, true);
+      } else {
+        this.updateStatus(attemptId, 'synced');
+      }
+    } catch (error) {
+      console.warn('[AnswerSync] flush failed, continuing to submission:', error);
+      this.updateStatus(attemptId, 'error');
     }
   }
 
