@@ -686,10 +686,11 @@ select:focus-visible {
 .footer {
   padding: 18px 36px 24px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 24px;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
   color: var(--text-secondary);
   font-size: 12px;
   border-top: 1px solid var(--border);
@@ -713,10 +714,11 @@ select:focus-visible {
 
 .login-footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 24px;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
   padding: 18px 24px;
   margin-top: 24px;
   border-top: 1px solid var(--border, rgba(0, 0, 0, 0.08));
