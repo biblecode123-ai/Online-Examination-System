@@ -21,6 +21,7 @@ import {
   type DocxImportRunResult,
   type DocxQuestionDraft,
 } from '../../../lib/endpoints';
+import { ApiError } from '../../../lib/api';
 import { ErrorBox, Status } from '../../../components/shell';
 import { RouteUnavailable, isRouteMissing } from '../../../components/route-unavailable';
 import { DIFFICULTY_OPTIONS, QUESTION_TYPE_LABEL, SUPPORTED_QUESTION_TYPES } from './logic';
@@ -130,6 +131,7 @@ export function DocxImportDialog({ exam, onClose }: { exam: AdminRealExam; onClo
       valid: Number(stats.valid ?? 0),
       needsReview: Number(stats.needs_review ?? 0),
       missingAnswers: Number(stats.missing_answers ?? 0),
+      duplicates: Number(stats.possible_duplicates ?? 0),
       points: Number(stats.total_points ?? 0),
       passages: Number(stats.passages ?? 0),
       images: Number(stats.images ?? 0),
@@ -177,7 +179,27 @@ export function DocxImportDialog({ exam, onClose }: { exam: AdminRealExam; onClo
   const upload = () => {
     if (!file) return;
     void run('upload', async () => {
-      const row = await docxImportApi.upload(exam.id, file, { force: true });
+      let row: DocxImportRow;
+      try {
+        row = await docxImportApi.upload(exam.id, file);
+      } catch (caught) {
+        const duplicate =
+          caught instanceof ApiError &&
+          caught.status === 409 &&
+          caught.errors?.code?.[0] === 'duplicate_upload';
+        if (!duplicate) throw caught;
+
+        const existing = caught.errors?.original_filename?.[0];
+        if (
+          !window.confirm(
+            `This file was already uploaded${existing ? ` as "${existing}"` : ''}. Upload it again and review the extracted questions?`,
+          )
+        ) {
+          return;
+        }
+
+        row = await docxImportApi.upload(exam.id, file, { force: true });
+      }
       setImportRow(row);
       setResult(null);
       setEdit(null);
@@ -395,6 +417,7 @@ export function DocxImportDialog({ exam, onClose }: { exam: AdminRealExam; onClo
                 <SummaryTile label="Valid" value={totals.valid} tone="green" />
                 <SummaryTile label="Needs review" value={totals.needsReview} tone="amber" />
                 <SummaryTile label="Missing answers" value={totals.missingAnswers} tone={totals.missingAnswers ? 'red' : undefined} />
+                <SummaryTile label="Duplicates" value={totals.duplicates} tone={totals.duplicates ? 'red' : undefined} />
                 <SummaryTile label="Total marks" value={totals.points} />
                 <SummaryTile label="Passages" value={totals.passages} />
                 <SummaryTile label="Images" value={totals.images} />
@@ -414,6 +437,15 @@ export function DocxImportDialog({ exam, onClose }: { exam: AdminRealExam; onClo
               </div>
 
               {importRow.error && <div className="docx-callout docx-callout-red">{importRow.error}</div>}
+              {importRow.repeat_upload && (
+                <div className="docx-callout docx-callout-amber">
+                  <strong>Repeat upload</strong>
+                  <p>
+                    This document was uploaded before. Questions that already exist in this examination are
+                    marked as duplicates and are not selected for import.
+                  </p>
+                </div>
+              )}
               {importRow.warnings.length > 0 && (
                 <div className="docx-callout docx-callout-amber">
                   <strong>Document notes</strong>

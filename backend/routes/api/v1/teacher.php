@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Teacher\TeacherDocxImportController;
 use App\Http\Controllers\Api\V1\Teacher\TeacherRealExamController;
 use App\Http\Controllers\Api\V1\Teacher\TeacherStudentImportController;
 use Illuminate\Support\Facades\Route;
@@ -42,6 +43,27 @@ Route::prefix('teacher')->middleware(['auth:sanctum', 'roles:admin,teacher'])->g
     Route::get('/real-exams/{id}/students', [TeacherRealExamController::class, 'assignedStudents']);
     Route::post('/real-exams/{id}/students', [TeacherRealExamController::class, 'assignStudents']);
     Route::delete('/real-exams/{id}/students/{studentId}', [TeacherRealExamController::class, 'unassignStudent']);
+
+    // Word (.docx) question import — upload, review drafts, then import.
+    Route::get('/docx-imports/template', [TeacherDocxImportController::class, 'template']);
+    Route::post('/real-exams/{exam}/docx-imports', [TeacherDocxImportController::class, 'store'])
+        ->whereNumber('exam');
+    Route::get('/real-exams/{exam}/docx-imports', [TeacherDocxImportController::class, 'index'])
+        ->whereNumber('exam');
+    Route::get('/docx-imports/{import}', [TeacherDocxImportController::class, 'show'])
+        ->whereNumber('import');
+    Route::post('/docx-imports/{import}/extract', [TeacherDocxImportController::class, 'extract'])
+        ->whereNumber('import');
+    Route::patch('/docx-imports/{import}/questions/{draft}', [TeacherDocxImportController::class, 'updateDraft'])
+        ->whereNumber('import')->whereNumber('draft');
+    Route::post('/docx-imports/{import}/questions/{draft}/skip', [TeacherDocxImportController::class, 'skip'])
+        ->whereNumber('import')->whereNumber('draft');
+    Route::post('/docx-imports/{import}/questions/{draft}/restore', [TeacherDocxImportController::class, 'restore'])
+        ->whereNumber('import')->whereNumber('draft');
+    Route::post('/docx-imports/{import}/import', [TeacherDocxImportController::class, 'run'])
+        ->whereNumber('import');
+    Route::delete('/docx-imports/{import}', [TeacherDocxImportController::class, 'destroy'])
+        ->whereNumber('import');
 
     // Bulk student registration (Excel/CSV)
     Route::get('/students/import-template', [TeacherStudentImportController::class, 'template']);
