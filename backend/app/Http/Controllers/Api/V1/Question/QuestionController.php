@@ -49,9 +49,17 @@ class QuestionController extends BaseController
             // link to exams only through the exam_questions pivot (there is no
             // exam_id column), so without this eager load the pages cannot
             // attribute questions to exams/departments at all.
-            $questions = Question::with(['topic', 'options', 'createdBy', 'instructions', 'passage.instructions', 'group.instructions', 'exam'])
-                ->orderBy('created_at', 'desc')
-                ->paginate($perPage);
+            $query = Question::with(['topic', 'options', 'createdBy', 'instructions', 'passage.instructions', 'group.instructions', 'exam']);
+
+            // The exam Questions tab passes exam_id. Questions belong to an
+            // exam through the pivot only, so an unfiltered list would mix in
+            // every unrelated question the staff member can see.
+            if ($request->filled('exam_id')) {
+                $examId = (int) $request->query('exam_id');
+                $query->whereHas('exams', fn ($examQuery) => $examQuery->where('exams.id', $examId));
+            }
+
+            $questions = $query->orderBy('created_at', 'desc')->paginate($perPage);
 
             return $this->paginatedResponse($questions, 'Questions retrieved successfully');
         } catch (\Exception $e) {

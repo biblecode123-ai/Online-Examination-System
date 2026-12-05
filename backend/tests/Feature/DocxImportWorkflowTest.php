@@ -176,6 +176,33 @@ class DocxImportWorkflowTest extends TestCase
             $table->timestamps();
         });
 
+        // Read eagerly by GET /v1/questions through QuestionResource.
+        Schema::create('passages', function ($table) {
+            $table->id();
+            $table->string('title')->nullable();
+            $table->text('content')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('question_groups', function ($table) {
+            $table->id();
+            $table->unsignedBigInteger('exam_id')->nullable();
+            $table->string('title')->nullable();
+            $table->text('description')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('instructions', function ($table) {
+            $table->id();
+            $table->string('context_type')->nullable();
+            $table->unsignedBigInteger('context_id')->nullable();
+            $table->text('content')->nullable();
+            $table->string('type')->nullable();
+            $table->integer('order_index')->default(0);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
         // QuestionOption has $timestamps = false and no SoftDeletes.
         Schema::create('question_options', function ($table) {
             $table->id();
@@ -407,6 +434,21 @@ class DocxImportWorkflowTest extends TestCase
         return new UploadedFile($path, 'taxonomy.docx', self::DOCX_MIME, null, true);
     }
 
+    private function storedQuestion(User $teacher, string $text): int
+    {
+        return (int) DB::table('questions')->insertGetId([
+            'question_text' => $text,
+            'question_type' => 'multiple_choice',
+            'topic_id' => DB::table('topics')->value('id'),
+            'created_by' => $teacher->id,
+            'approved' => true,
+            'points' => 1,
+            'order_number' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
     /* ── tests ───────────────────────────────────────────────── */
 
     /** @test */
@@ -515,6 +557,41 @@ class DocxImportWorkflowTest extends TestCase
             $explanations,
             Question::orderBy('id')->get()->map(fn (Question $question) => $question->explanation)->all()
         );
+    }
+
+    /** @test */
+    public function questions_endpoint_lists_only_questions_linked_to_the_requested_exam(): void
+    {
+        $teacher = $this->teacher();
+        $exam = $this->createDraft($teacher);
+        $otherExam = $this->createDraft($teacher);
+
+        $linkedA = $this->storedQuestion($teacher, 'Linked to the requested exam A');
+        $linkedB = $this->storedQuestion($teacher, 'Linked to the requested exam B');
+        $other = $this->storedQuestion($teacher, 'Linked to another exam');
+        $unattached = $this->storedQuestion($teacher, 'Not linked to any exam');
+
+        foreach ([[$exam->id, $linkedA], [$exam->id, $linkedB], [$otherExam->id, $other]] as $index => [$examId, $questionId]) {
+            DB::table('exam_questions')->insert([
+                'exam_id' => $examId,
+                'question_id' => $questionId,
+                'order_number' => $index + 1,
+                'points' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $response = $this->actingAs($teacher, 'sanctum')
+            ->getJson("/api/v1/questions?exam_id={$exam->id}&per_page=100");
+        $response->assertOk();
+
+        $ids = array_map(fn ($row) => (int) $row['id'], $response->json('data'));
+        sort($ids);
+
+        $this->assertSame([$linkedA, $linkedB], $ids);
+        $this->assertNotContains($other, $ids);
+        $this->assertNotContains($unattached, $ids);
     }
 
     /** @test */
