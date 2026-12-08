@@ -180,6 +180,77 @@ class AuthController extends BaseController
     }
 
     /**
+     * Staff sign-in for administrator and teacher accounts.
+     *
+     * The student portal endpoint (/v1/login) deliberately rejects staff, so
+     * the teacher/admin portal authenticates here instead. Validation, token
+     * issuance and activity logging mirror the student login; the role gate
+     * is the only difference.
+     */
+    public function staffLogin(LoginRequest $request): JsonResponse
+    {
+        if (! Auth::attempt($request->only('email', 'password'))) {
+            \Log::warning('Failed staff login attempt', [
+                'email' => $request->email,
+                'ip' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return $this->errorResponse('Invalid login credentials', 401);
+        }
+
+        $user = User::where('email', $request->email)->with(['role', 'department'])->first();
+
+        if (! $user->is_active) {
+            \Log::warning('Inactive staff login attempt', [
+                'user_id' => $user->id,
+                'ip' => $request->ip(),
+            ]);
+
+            return $this->forbiddenResponse('Your account is currently inactive. Please contact the administrator.');
+        }
+
+        $roleSlug = $user->role?->slug;
+        if (! in_array($roleSlug, ['admin', 'teacher'], true)) {
+            \Log::warning('Non-staff account blocked from staff login', [
+                'user_id' => $user->id,
+                'role' => $roleSlug,
+                'ip' => $request->ip(),
+            ]);
+
+            return $this->forbiddenResponse('Staff sign-in is available to administrator and teacher accounts only.');
+        }
+
+        $token = $user->createToken('staff_auth_token', ['*'])->plainTextToken;
+
+        \Log::info('Staff logged in successfully', [
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'role' => $roleSlug,
+            'ip' => $request->ip(),
+        ]);
+
+        try {
+            UserActivityLog::create([
+                'user_id' => $user->id,
+                'activity_type' => 'login',
+                'description' => 'Staff member logged into the system',
+                'user_agent' => $request->userAgent(),
+                'ip_address' => $request->ip(),
+            ]);
+        } catch (\Exception $e) {
+            \Log::warning('Failed to create staff login activity log: ' . $e->getMessage());
+        }
+
+        return $this->successResponse([
+            'user' => new UserResource($user),
+            'token' => $token,
+            'token_type' => 'Bearer',
+            'must_change_password' => (bool) $user->must_change_password,
+        ], 'Login successful');
+    }
+
+    /**
      * Get authenticated user profile.
      *
      * @param  \Illuminate\Http\Request  $request

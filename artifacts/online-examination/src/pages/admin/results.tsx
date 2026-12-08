@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -278,6 +279,7 @@ export function AdminResults() {
   const [expandedAttemptId, setExpandedAttemptId] = useState<number | null>(null);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | null>(null);
   const [examSearch, setExamSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const urlSearch = params.get('search') ?? '';
   const [searchInput, setSearchInput] = useState(urlSearch);
@@ -331,6 +333,23 @@ export function AdminResults() {
   const resultsQuery = useAdminResults(filters);
   const optionsQuery = useAdminResultOptions();
   const examSummaryQuery = useAdminExamResults(selectedExamId ?? null);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const blob = await adminApi.exportResults(filters);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `examination_results_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Fetch only REAL EXAMS (authoritative governed real-exams endpoint)
   const realExamsQuery = useQuery({
@@ -545,6 +564,9 @@ export function AdminResults() {
         detail="Department-clustered real examination results and verified student attempts."
         action={
           <div className="hero-actions no-print">
+            <Button variant="secondary" onClick={handleExport} disabled={exporting}>
+              <Download size={15} /> {exporting ? 'Exporting…' : 'Export Excel'}
+            </Button>
             <Button variant="primary" onClick={() => window.print()}>
               <Printer size={15} /> Print report
             </Button>

@@ -20,7 +20,12 @@ Route::post('/register/promoter', [AuthController::class, 'registerPromoter'])
     ->middleware('throttle:3,1');
 
 Route::post('/login', [AuthController::class, 'login'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:login');
+
+// Staff portal sign-in (admin + teacher). The student endpoint above rejects
+// privileged roles, so the teacher/admin UI calls this instead.
+Route::post('/staff-login', [AuthController::class, 'staffLogin'])
+    ->middleware('throttle:staff-login');
 
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])
     ->middleware('throttle:3,1');

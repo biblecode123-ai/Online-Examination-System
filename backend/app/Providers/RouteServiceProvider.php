@@ -92,10 +92,20 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by('ip:' . $request->ip());
         });
 
-        // Stricter limits for sensitive auth endpoints
+        // Stricter limits for sensitive auth endpoints.
+        //
+        // The shared login form probes the student endpoint first and then the
+        // staff endpoint for privileged roles. Numeric throttle:5,1 rules would
+        // count both probes against one IP bucket, halving the attempts a
+        // teacher actually gets. Keep a separate bucket per portal and key it
+        // by email + IP so users behind the same network do not consume each
+        // other's allowance.
         RateLimiter::for('login', function (Request $request) {
-            return Limit::perMinute(5)
-                ->by($request->input('email') ?: $request->ip());
+            return Limit::perMinute(5)->by($this->loginThrottleKey($request, 'student'));
+        });
+
+        RateLimiter::for('staff-login', function (Request $request) {
+            return Limit::perMinute(5)->by($this->loginThrottleKey($request, 'staff'));
         });
 
         // Email verification resend: authenticated users only; small enough
@@ -139,5 +149,17 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(200)
                 ->by($request->user()?->id ?: $request->ip());
         });
+    }
+
+    private function loginThrottleKey(Request $request, string $portal): string
+    {
+        $email = strtolower(trim((string) $request->input('email')));
+
+        return sprintf(
+            '%s-login|%s|%s',
+            $portal,
+            $request->ip(),
+            $email !== '' ? $email : 'anonymous'
+        );
     }
 }

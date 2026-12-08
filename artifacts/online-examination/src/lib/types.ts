@@ -40,7 +40,6 @@ export interface User {
   role_slug?: string;
   is_active?: boolean;
   is_premium?: boolean;
-  plan_label?: string;
   phone_number?: string | null;
   gender?: string | null;
   department_id?: number | null;

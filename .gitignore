@@ -52,3 +52,4 @@ Thumbs.db
 # Submodules
 ofijan-backend
 ofijan-cms
+.env.local

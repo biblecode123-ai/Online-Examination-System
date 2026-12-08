@@ -1222,7 +1222,7 @@ export const academicApi = {
   async deleteSection(id: number) {
     await apiRequest(`/v1/academic/sections/${id}`, { method: 'DELETE' });
   },
-  async listEnrollments(params?: Record<string, unknown>, signal?: AbortSignal) {
+  async listEnrollments(params?: Record<string, QueryValue>, signal?: AbortSignal) {
     return apiRequest<any>('/v1/academic/enrollments', { query: params ?? {}, signal });
   },
   async enroll(data: Record<string, unknown>) {

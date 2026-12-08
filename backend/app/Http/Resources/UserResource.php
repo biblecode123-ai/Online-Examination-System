@@ -43,8 +43,6 @@ class UserResource extends JsonResource
             'is_active' => (bool) $this->is_active,
             'is_premium' => $this->isPremium(),
             'is_tutorial' => $this->isTutorial(),
-            'plan_label' => $this->isTutorial() ? 'tutorial' : ($this->isPremium() ? 'premium' : 'free'),
-            'subscription_plan' => $this->activeSubscription()?->plan?->name ?? 'free',
             'premium_expires_at' => $this->premium_expires_at,
             'telegram_username' => $this->telegram_username,
             'telegram_chat_id' => $this->telegram_chat_id,

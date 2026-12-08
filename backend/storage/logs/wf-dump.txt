@@ -1,0 +1,2 @@
+status 500
+{"success":false,"message":"The Real Exam category is not configured. Seed exam categories first.","meta":{"version":"v1"}}

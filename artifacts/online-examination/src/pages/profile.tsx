@@ -149,7 +149,6 @@ export function Profile() {
             <ProfileField label="Email address" value={user.email} />
             <ProfileField label="Institution" value={universityName ?? 'OFIJAN Online Examination System'} />
             <ProfileField label="Department" value={departmentName ?? 'Not set'} />
-            <ProfileField label="Plan" value={(user.plan_label ?? 'free').toUpperCase()} />
             <ProfileField label="Phone number" value={user.phone_number ?? ''} />
             <ProfileField label="Gender" value={user.gender ? user.gender.toUpperCase() : ''} />
             <ProfileField
