@@ -8,28 +8,77 @@
  *  - request cancellation and timeouts work the same everywhere.
  *
  * The backend contract was verified against the Ofijan backend repository
- * (routes/api/v1/*.php) and the live API at https://2019api.ofijan.com/.
+ * (routes/api/v1/*.php) and the live API at https://instructor.ofijan.com/.
  */
+
+/** Production backend. Override with VITE_API_BASE_URL when needed. */
+export const DEFAULT_API_BASE_URL = 'https://instructor.ofijan.com';
 
 const RAW_BASE =
   (typeof import.meta.env.VITE_API_BASE_URL === 'string' &&
     import.meta.env.VITE_API_BASE_URL.trim()) ||
-  (import.meta.env.PROD ? '' : 'http://localhost:3000');
+  DEFAULT_API_BASE_URL;
 
-/** e.g. https://2019api.ofijan.com (no trailing slash) */
+/** e.g. https://instructor.ofijan.com (no trailing slash) */
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, '');
 
-/** All backend routes live under /api (see ofijan-backend/routes/api.php).
- *  In production, we use the Vercel serverless function proxy (/api/proxy)
- *  which forwards requests to the production backend.
- *  For staff login, we bypass the proxy to avoid 405 errors.
- */
-export const API_ROOT = import.meta.env.PROD
-  ? '/api/proxy'
-  : `${API_BASE_URL}/api`;
-
-/** Direct API root for endpoints that bypass the proxy (e.g., staff-login) */
+/** All backend routes live under /api (see ofijan-backend/routes/api.php). */
 export const API_ROOT_DIRECT = `${API_BASE_URL}/api`;
+
+/** Same-origin proxy path, served only by a deployment that really has it
+ *  (the Vercel serverless function in api/proxy.js). */
+export const PROXY_ROOT = '/api/proxy';
+
+const PROXY_PROBE_TIMEOUT_MS = 4_000;
+
+/**
+ * Ask the current origin whether it serves the proxy. The request goes to the
+ * backend health route through the proxy, so only a live proxy answers JSON.
+ * A static host answers with the SPA HTML or 404 instead.
+ */
+async function proxyIsAvailable(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), PROXY_PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${PROXY_ROOT}/health`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    if (!response.ok) return false;
+    const text = (await response.text()).trim();
+    if (!text.startsWith('{')) return false;
+    const body = JSON.parse(text) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') return false;
+    return body.status === 'ok' || body.success === true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+let rootPromise: Promise<string> | null = null;
+
+/**
+ * Decide where `/api` lives for this build. Development and any host without
+ * the proxy talk to the backend directly; only a host that really answers
+ * `/api/proxy` with JSON is routed through it.
+ */
+export function resolveApiRoot(): Promise<string> {
+  if (!import.meta.env.PROD) return Promise.resolve(API_ROOT_DIRECT);
+  if (!rootPromise) {
+    rootPromise = proxyIsAvailable().then((available) =>
+      available ? PROXY_ROOT : API_ROOT_DIRECT,
+    );
+  }
+  return rootPromise;
+}
+
+// Start the probe while the app boots, so the first request does not wait.
+if (import.meta.env.PROD) void resolveApiRoot();
 
 /**
  * Resolve a QuestionResource `question_image` value into an <img src>.
@@ -185,10 +234,13 @@ export function serverNow(): number {
   return serverClock.serverMs + (Date.now() - serverClock.sampledAt);
 }
 
-function buildUrl(path: string, query?: Record<string, QueryValue>, baseUrl?: string): string {
-  const root = baseUrl || API_ROOT;
-  // In production, API_ROOT is /api/proxy, so we append the path directly (e.g., /api/proxy/v1/login)
-  // In development, API_ROOT is http://localhost:3000/api, so we append the path (e.g., http://localhost:3000/api/v1/login)
+async function buildUrl(
+  path: string,
+  query?: Record<string, QueryValue>,
+  baseUrl?: string,
+): Promise<string> {
+  // e.g. /api/proxy + /v1/login, or https://instructor.ofijan.com/api + /v1/login
+  const root = baseUrl || (await resolveApiRoot());
   const url = `${root}${path.startsWith('/') ? path : `/${path}`}`;
   if (!query) return url;
   const params = new URLSearchParams();
@@ -277,7 +329,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, query, baseUrl), {
+    response = await fetch(await buildUrl(path, query, baseUrl), {
       method,
       headers,
       body:
@@ -359,7 +411,7 @@ export async function apiBlob(
 
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, query), {
+    response = await fetch(await buildUrl(path, query), {
       method: 'GET',
       headers,
       signal: linkedSignal,

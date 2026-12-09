@@ -28,8 +28,8 @@ The backend has substantial infrastructure for Real Exam management, teacher wor
 - **Routing**: Wouter (file-based routing in `src/App.tsx`)
 - **Server State**: TanStack Query v5 (`QueryClient` in `App.tsx`, hooks in `src/lib/queries.ts`)
 - **API Transport**: Custom `apiRequest()` in `src/lib/api.ts`
-  - Base URL: `VITE_API_BASE_URL` (dev: `http://localhost:3000`)
-  - Production: Vercel proxy `/api/proxy`
+  - Base URL: `VITE_API_BASE_URL` (default: `https://instructor.ofijan.com`)
+  - Calls go direct to that API; the proxy `/api/proxy` is used only on a host that really serves it
   - Typed `ApiError` (status/code/validation bag/rate-limit/network)
   - Server-clock sampling via `Date` header (`serverNow()`)
 - **Authentication**: `src/lib/auth.tsx` `AuthProvider`

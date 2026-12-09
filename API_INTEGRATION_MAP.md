@@ -18,7 +18,7 @@ Audited: 2026-10-20, against the **actual** code in:
 | Framework | React 19 + TypeScript + Vite 7 |
 | Routing | **wouter** (`src/App.tsx` — `Switch`/`Route`, no router library beyond wouter) |
 | Server state | TanStack Query v5 (`QueryClient` in `App.tsx`, hooks in `src/lib/queries.ts`) |
-| API transport | Central `apiRequest()` in `src/lib/api.ts` — base URL `VITE_API_BASE_URL` (dev `http://localhost:3000`), production goes through Vercel proxy `/api/proxy`. Typed `ApiError` (status/code/validation bag/rate-limit/network). Server-clock sampling via `Date` header (`serverNow()`). |
+| API transport | Central `apiRequest()` in `src/lib/api.ts` — base URL `VITE_API_BASE_URL`, default `https://instructor.ofijan.com`. Calls go straight to that API, except on a deployment that really serves the proxy `/api/proxy` (checked once at start-up), which forwards to the same API. Typed `ApiError` (status/code/validation bag/rate-limit/network). Server-clock sampling via `Date` header (`serverNow()`). |
 | Auth | `src/lib/auth.tsx` `AuthProvider`: Sanctum bearer token in localStorage (`ofijan.student.token.v1`), profile bootstrap on load, session-expiry broadcast on 401. **Currently hard-rejects every non-student role.** |
 | Endpoint map | `src/lib/endpoints.ts` — `authApi`, `examApi`, `attemptApi`, `realExamApi`, `notificationApi`. Every function documented against real backend routes. |
 | Design system | Custom CSS classes in `src/index.css` (`app-shell`, `nav-link`, `card`, `button-primary`, tables, badges, dialogs) + shadcn-style components under `src/components/ui/*` (radix + tailwind v4 available). Existing pages use the custom classes — new dashboards will follow that language. |

@@ -11,7 +11,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:install": "playwright install chromium",
-    "dev:test": "node -e \"require('fs').writeFileSync('.env.local','VITE_API_BASE_URL=http://127.0.0.1:8000\\n')\" && vite --config vite.config.ts"
+    "dev:test": "node -e \"require('fs').writeFileSync('.env.development.local','VITE_API_BASE_URL=http://127.0.0.1:8000\\n')\" && vite --config vite.config.ts"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

@@ -5,7 +5,7 @@
  * `ofijan-backend/routes/api/v1/*.php` (see AUDIT.md for the full matrix).
  * No endpoint here is invented, and no function invents response fields.
  */
-import { ApiError, apiRequest, apiBlob, API_ROOT, API_ROOT_DIRECT } from './api';
+import { ApiError, apiRequest, apiBlob, API_ROOT_DIRECT } from './api';
 import type {
   AdminDepartmentRow,
   AdminExamSummary,
