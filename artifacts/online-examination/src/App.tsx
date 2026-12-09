@@ -41,6 +41,13 @@ import { TeacherDashboard } from './pages/teacher/dashboard';
 import { TeacherCreateExam } from './pages/teacher/create-exam';
 import { TeacherAssignments } from './pages/teacher/assignments';
 import { TeacherGrading } from './pages/teacher/grading';
+import { TeacherInvigilators } from './pages/teacher/invigilators';
+import { TeacherIncidents } from './pages/teacher/incidents';
+import { TeacherSupervisionReports } from './pages/teacher/supervision-reports';
+import { InvigilatorDashboard } from './pages/invigilator/dashboard';
+import { InvigilatorExam } from './pages/invigilator/exam';
+import { InvigilatorReports } from './pages/invigilator/reports';
+import { AdminInvigilation } from './pages/admin/invigilation';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -395,6 +402,7 @@ function RouterRoot() {
           <Route path="/admin/exams" component={AdminExams} />
           <Route path="/admin/results" component={AdminResults} />
           <Route path="/admin/settings" component={AdminSettings} />
+          <Route path="/admin/invigilation" component={AdminInvigilation} />
           <Route path="/admin/results/:attemptId" component={AdminResultDetail} />
           <Route path="/admin/profile" component={Profile} />
           <Route path="/admin/:rest*" component={AdminDashboard} />
@@ -414,6 +422,12 @@ function RouterRoot() {
           <Route path="/teacher/exams/:id" component={AdminExamDetail} />
           <Route path="/teacher/assignments" component={TeacherAssignments} />
           <Route path="/teacher/grading" component={TeacherGrading} />
+          <Route path="/teacher/invigilators" component={TeacherInvigilators} />
+          <Route path="/teacher/incidents" component={TeacherIncidents} />
+          <Route path="/teacher/supervision-reports" component={TeacherSupervisionReports} />
+          <Route path="/teacher/supervision" component={InvigilatorDashboard} />
+          <Route path="/teacher/supervision/reports" component={InvigilatorReports} />
+          <Route path="/teacher/supervision/exams/:id" component={InvigilatorExam} />
           {/* Attempt details reuse the admin result-detail view; the backend
               authorizes teachers to results they manage. */}
           <Route path="/teacher/results/:attemptId" component={AdminResultDetail} />

@@ -291,6 +291,30 @@ class Exam extends Model
     /**
      * Alias for createdBy relationship for backward compatibility
      */
+    /** Teachers assigned to supervise this examination (invigilation module). */
+    public function invigilators()
+    {
+        return $this->hasMany(\App\Models\ExamInvigilator::class, 'exam_id');
+    }
+
+    /** Official supervision reports for this examination. */
+    public function invigilationReports()
+    {
+        return $this->hasMany(\App\Models\ExamInvigilatorReport::class, 'exam_id');
+    }
+
+    /** Reported examination incidents for this examination. */
+    public function incidents()
+    {
+        return $this->hasMany(\App\Models\ExamIncident::class, 'exam_id');
+    }
+
+    /** Student attendance recorded by invigilators. */
+    public function attendanceRecords()
+    {
+        return $this->hasMany(\App\Models\ExamAttendance::class, 'exam_id');
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

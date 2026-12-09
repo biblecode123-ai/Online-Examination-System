@@ -10,9 +10,12 @@ import {
   FileText,
   Users,
   CheckCircle,
+  ClipboardList,
+  FileCheck2,
   LogOut,
   Menu,
   GraduationCap,
+  ShieldAlert,
   UserRound,
   Settings,
 } from 'lucide-react';
@@ -173,6 +176,10 @@ export function TeacherShell({ children }: { children: React.ReactNode }) {
           <NavLink href="/teacher/create" icon={<FilePlus size={18} />} label="Create Exam" />
           <NavLink href="/teacher/assignments" icon={<Users size={18} />} label="Assignments" />
           <NavLink href="/teacher/grading" icon={<CheckCircle size={18} />} label="Grading" />
+          <NavLink href="/teacher/invigilators" icon={<Users size={18} />} label="Invigilators" />
+          <NavLink href="/teacher/incidents" icon={<ShieldAlert size={18} />} label="Incidents" />
+          <NavLink href="/teacher/supervision-reports" icon={<FileCheck2 size={18} />} label="Supervision reports" />
+          <NavLink href="/teacher/supervision" icon={<ClipboardList size={18} />} label="My invigilation" />
           <NavLink href="/teacher/profile" icon={<UserRound size={18} />} label="Profile" />
         </nav>
         <div className="sidebar-spacer" />

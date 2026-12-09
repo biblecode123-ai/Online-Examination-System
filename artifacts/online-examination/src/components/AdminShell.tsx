@@ -10,6 +10,7 @@ import {
   Building2,
   FileText,
   BarChart3,
+  ShieldAlert,
   LogOut,
   Menu,
   ShieldCheck,
@@ -174,6 +175,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <NavLink href="/admin/departments" icon={<Building2 size={18} />} label="Departments" />
           <NavLink href="/admin/exams" icon={<FileText size={18} />} label="Exams" />
           <NavLink href="/admin/results" icon={<BarChart3 size={18} />} label="Results" />
+          <NavLink href="/admin/invigilation" icon={<ShieldAlert size={18} />} label="Invigilation" />
           <NavLink href="/admin/settings" icon={<Settings size={18} />} label="Settings" />
         </nav>
         <div className="sidebar-spacer" />
