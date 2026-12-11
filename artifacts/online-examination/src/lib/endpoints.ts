@@ -590,24 +590,57 @@ export const adminApi = {
     return user;
   },
 
-  /** PUT /admin/users/{id} — update a user. */
+  /**
+   * PUT /users/{id} — update a user.
+   *
+   * The admin screen reads from /admin/users but writes to /users: the backend
+   * registers PUT/DELETE only on /users/{id}, so the old /admin/users/{id}
+   * path answered 404 and edit/delete silently failed. The response is a bare
+   * UserResource (no `{data}` envelope), so both shapes are accepted.
+   */
   async updateUser(id: number, data: {
     name?: string;
     email?: string;
+    password?: string;
     role?: string;
     telegram_username?: string;
-    department_id?: number;
+    department_id?: number | null;
   }): Promise<User> {
-    const envelope = await apiRequest<Envelope<{ user: User }>>(`/v1/admin/users/${id}`, {
-      method: 'PUT',
-      body: data,
-    });
-    return unwrap(envelope, 'Could not update user.').user;
+    const payload = {
+      ...data,
+      name: data.name?.trim(),
+      email: data.email?.trim().toLowerCase(),
+      telegram_username: data.telegram_username?.trim(),
+    };
+    const body = await apiRequest<unknown>(`/v1/users/${id}`, { method: 'PUT', body: payload });
+
+    const root = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    if (root.success === false) {
+      throw new ApiError(
+        typeof root.message === 'string' && root.message ? root.message : 'Could not update user.',
+        400,
+        'http',
+        undefined,
+        root.errors as Record<string, string[]> | undefined,
+        body,
+      );
+    }
+
+    const record = (root.data ?? root) as Record<string, unknown>;
+    const user = (record.user ?? record) as User | undefined;
+    if (!user || typeof user !== 'object' || user.id === undefined) {
+      throw new ApiError(
+        'The user was saved, but the server response could not be read. Refresh the list to confirm.',
+        502,
+        'parse',
+      );
+    }
+    return user;
   },
 
-  /** DELETE /admin/users/{id} — delete a user. */
+  /** DELETE /users/{id} — delete a user. */
   async deleteUser(id: number): Promise<void> {
-    await apiRequest(`/v1/admin/users/${id}`, { method: 'DELETE' });
+    await apiRequest(`/v1/users/${id}`, { method: 'DELETE' });
   },
 
   /** POST /admin/users/{id}/activate — activate a user. */

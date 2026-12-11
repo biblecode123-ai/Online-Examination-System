@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminApi, adminExamApi } from '../../lib/endpoints';
 import { UserPlus, Edit, Trash2, Power, PowerOff, Search, Upload, Users, Shield, Filter } from 'lucide-react';
 import { CreateUserModal } from '../../components/admin/CreateUserModal';
+import { EditUserModal } from '../../components/admin/EditUserModal';
 import { BulkImportModal } from '../../components/admin/BulkImportModal';
 import { isUserInDepartment } from '../../lib/userDepartments';
 import type { User } from '../../lib/types';
@@ -26,6 +27,7 @@ export function AdminUsers() {
   const [page, setPage] = useState(1);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
+  const [editTarget, setEditTarget] = useState<User | null>(null);
   const queryClient = useQueryClient();
 
   // Departments are read first: the user query needs their names to resolve a
@@ -396,7 +398,11 @@ export function AdminUsers() {
                       </td>
                       <td>
                         <div className="action-buttons">
-                          <button className="icon-button" title="Edit User">
+                          <button
+                            className="icon-button"
+                            title="Edit User"
+                            onClick={() => setEditTarget(user)}
+                          >
                             <Edit size={16} />
                           </button>
                           {user.is_active ? (
@@ -420,6 +426,7 @@ export function AdminUsers() {
                             className="icon-button icon-button-danger"
                             title="Delete User"
                             onClick={() => deleteUserMutation.mutate(user.id)}
+                            disabled={deleteUserMutation.isPending}
                           >
                             <Trash2 size={16} />
                           </button>
@@ -459,6 +466,7 @@ export function AdminUsers() {
       </div>
 
       <CreateUserModal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} />
+      <EditUserModal user={editTarget} onClose={() => setEditTarget(null)} />
       <BulkImportModal isOpen={showBulkImportModal} onClose={() => setShowBulkImportModal(false)} />
     </div>
   );
