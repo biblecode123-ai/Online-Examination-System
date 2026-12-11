@@ -839,15 +839,6 @@ export const adminApi = {
     await apiRequest(`/v1/departments/${id}`, { method: 'DELETE' });
   },
 
-  /** GET /v1/admin/autosave-settings — list or get autosave settings. */
-  async listAutosaveSettings(signal?: AbortSignal): Promise<AutosaveSettings[]> {
-    return autosaveApi.list(signal);
-  },
-
-  /** POST or PUT /v1/admin/autosave-settings — save autosave configuration. */
-  async saveAutosaveSettings(settings: Partial<AutosaveSettings>): Promise<AutosaveSettings> {
-    return autosaveApi.save(settings);
-  },
 };
 
 // ---------------------------------------------------------------------------
@@ -898,30 +889,6 @@ export const autosaveApi = {
     } catch {
       /* ignore storage errors */
     }
-  },
-
-  /** GET /v1/admin/autosave-settings — list all settings */
-  async list(signal?: AbortSignal): Promise<AutosaveSettings[]> {
-    try {
-      const res = await apiRequest<{ settings?: AutosaveSettings[] } | AutosaveSettings[]>(
-        '/v1/admin/autosave-settings',
-        { signal },
-      );
-      let items: AutosaveSettings[] = [];
-      if (Array.isArray(res)) {
-        items = res;
-      } else if (res && Array.isArray((res as { settings?: AutosaveSettings[] }).settings)) {
-        items = (res as { settings: AutosaveSettings[] }).settings;
-      }
-      if (items.length > 0) {
-        items.forEach((item) => this.writeLocal(item));
-        return items;
-      }
-    } catch (e) {
-      console.warn('Autosave admin settings list endpoint unreachable, using fallback cache:', e);
-    }
-    const cached = this.readLocal('global');
-    return cached ? [cached] : [{ ...DEFAULT_AUTOSAVE_SETTINGS }];
   },
 
   /** GET /v1/autosave-settings/active — get active settings for exam/global */
@@ -983,14 +950,6 @@ export const autosaveApi = {
     }
   },
 
-  /** DELETE /v1/admin/autosave-settings/{id} */
-  async delete(id: number): Promise<void> {
-    try {
-      await apiRequest(`/v1/admin/autosave-settings/${id}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn('Failed to delete autosave settings from backend:', e);
-    }
-  },
 };
 
 // ---------------------------------------------------------------------------
