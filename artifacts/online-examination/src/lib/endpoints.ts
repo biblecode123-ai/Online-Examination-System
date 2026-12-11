@@ -6,6 +6,7 @@
  * No endpoint here is invented, and no function invents response fields.
  */
 import { ApiError, apiRequest, apiBlob } from './api';
+import { userDepartmentId } from './userDepartments';
 import type {
   AdminDepartmentRow,
   AdminExamSummary,
@@ -1350,6 +1351,34 @@ function unwrapPage<T>(envelope: Envelope<LaravelPaginator<T>> | null, fallback:
   };
 }
 
+/**
+ * The signed-in user's role, read from the profile the auth provider caches in
+ * localStorage. Used only to pick the right student source — the server still
+ * authorises every request on its own.
+ */
+function cachedRoleSlug(): string | null {
+  try {
+    const raw = window.localStorage.getItem('ofijan.student.user.v1');
+    if (!raw) return null;
+    const cached = JSON.parse(raw) as { role_slug?: unknown };
+    return typeof cached?.role_slug === 'string' ? cached.role_slug : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One row of GET /teacher/students (the teacher's own student roster). */
+interface TeacherRosterRow {
+  student_id: number;
+  student?: {
+    id: number;
+    name: string;
+    email: string;
+    is_active?: boolean | null;
+    department_id?: number | null;
+  } | null;
+}
+
 /** Exam category slug whose departments may sit an official examination. */
 const EXIT_EXAM_CATEGORY_SLUG = 'exit-exam';
 
@@ -1586,18 +1615,68 @@ export const adminExamApi = {
     });
   },
 
-  /** GET /v1/teacher/departments/{deptId}/students — eligible students. */
+  /**
+   * Students the exam may be assigned to, scoped to one department.
+   *
+   * Teachers may only assign students on their own roster — the assign endpoint
+   * rejects anybody else — so the teacher portal reads GET /teacher/students.
+   * Admins may assign any student, so the admin portal reads
+   * GET /v1/admin/users?role=student. The old
+   * `/v1/teacher/departments/{id}/students` route does not exist on the server
+   * (404), which left this picker empty for every role.
+   */
   async departmentStudents(
     departmentId: number,
     params: { search?: string; page?: number; per_page?: number } = {},
     signal?: AbortSignal,
   ): Promise<{ items: DepartmentStudent[]; lastPage: number; total: number }> {
-    const envelope = await apiRequest<Envelope<LaravelPaginator<DepartmentStudent>>>(
-      `/v1/teacher/departments/${departmentId}/students`,
-      { query: { per_page: 50, ...params }, signal },
-    );
-    const page = unwrapPage(envelope, 'Could not load the department students.');
-    return { items: page.items, lastPage: page.lastPage, total: page.total };
+    const perPage = params.per_page ?? 100;
+    const search = (params.search ?? '').trim().toLowerCase();
+    // A row without a department cannot be proven to match, but the server
+    // refuses to assign outside the exam department anyway, so keep it visible.
+    const inScope = (id: number | null | undefined) =>
+      id == null || Number(id) === departmentId;
+
+    if (cachedRoleSlug() === 'admin') {
+      const page = await adminApi.listUsers({
+        role: 'student',
+        search: params.search,
+        perPage,
+        page: params.page,
+      });
+      const items = page.data
+        .map((user) => ({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          department_id: userDepartmentId(user),
+          is_active: user.is_active,
+        }))
+        .filter((student) => inScope(student.department_id));
+      return {
+        items,
+        lastPage: page.meta?.last_page ?? 1,
+        total: items.length,
+      };
+    }
+
+    const roster = await apiRequest<LaravelPaginator<TeacherRosterRow>>('/teacher/students', {
+      query: { per_page: perPage, page: params.page },
+      signal,
+    });
+    const items = (roster.data ?? [])
+      .map((row) => row.student)
+      .filter((student): student is NonNullable<typeof student> => Boolean(student))
+      .filter((student) => !search || `${student.name} ${student.email}`.toLowerCase().includes(search))
+      .filter((student) => inScope(student.department_id))
+      .map((student) => ({
+        id: student.id,
+        name: student.name,
+        email: student.email,
+        department_id: student.department_id ?? null,
+        is_active: student.is_active ?? true,
+      }));
+    return { items, lastPage: roster.last_page ?? 1, total: items.length };
   },
 
   /**

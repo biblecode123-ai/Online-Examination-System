@@ -225,7 +225,7 @@ export function ResultDetails() {
           <div className="score-display">
             <strong data-testid="result-score">{Math.round(performance.percentage)}</strong>
             <span>
-              {' '}/ %<small> overall</small>
+              %<small> overall</small>
             </span>
           </div>
           <div className="score-track">
