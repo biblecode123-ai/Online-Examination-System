@@ -5,7 +5,7 @@
  * `ofijan-backend/routes/api/v1/*.php` (see AUDIT.md for the full matrix).
  * No endpoint here is invented, and no function invents response fields.
  */
-import { ApiError, apiRequest, apiBlob, API_ROOT_DIRECT } from './api';
+import { ApiError, apiRequest, apiBlob } from './api';
 import type {
   AdminDepartmentRow,
   AdminExamSummary,
@@ -106,7 +106,6 @@ export const authApi = {
       method: 'POST',
       body: { email, password },
       skipAuth: true,
-      baseUrl: API_ROOT_DIRECT,
     });
     return unwrap(envelope, 'Staff sign-in failed.');
   },
