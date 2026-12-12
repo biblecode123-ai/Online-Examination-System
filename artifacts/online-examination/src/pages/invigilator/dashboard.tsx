@@ -111,7 +111,7 @@ export function InvigilatorDashboard() {
             <h2>My assigned examinations</h2>
             <small>Only examinations the examination creator assigned to you are shown.</small>
           </div>
-          <Link href="/teacher/supervision/reports" className="button button-secondary button-sm">
+          <Link href="/teacher/invigilation?tab=reports" className="button button-secondary button-sm">
             My report history
           </Link>
         </div>

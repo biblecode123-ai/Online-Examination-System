@@ -2895,6 +2895,77 @@ td small {
   color: var(--text-inverse);
 }
 
+/* Consolidated teacher invigilation workspace */
+.invigilation-workspace {
+  gap: 18px;
+}
+
+.invigilation-heading {
+  padding: 22px 24px;
+  border: 1px solid #DEDFF2;
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, rgba(89, 79, 182, 0.10), rgba(89, 79, 182, 0.02)),
+    var(--surface);
+}
+
+.invigilation-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.invigilation-heading-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  box-shadow: 0 8px 22px rgba(89, 79, 182, 0.20);
+}
+
+.invigilation-heading h1 {
+  margin: 0 0 3px;
+  font: 700 28px/1.2 var(--app-font-serif);
+  letter-spacing: -0.5px;
+}
+
+.invigilation-heading p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.invigilation-tabs {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+  padding: 6px 8px 0;
+}
+
+.invigilation-tabs .tab-button {
+  margin-bottom: -1px;
+  min-height: 46px;
+  border-radius: 8px 8px 0 0;
+}
+
+.invigilation-panel {
+  min-width: 0;
+}
+
+.invigilation-panel > .page {
+  gap: 16px;
+}
+
+.invigilation-panel > .page > .page-header {
+  display: none;
+}
+
 /* ===========================================================================
    Empty States, Loaders & Watermark
    =========================================================================== */
