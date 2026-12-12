@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { AdminSettings } from './pages/admin/settings';
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
-import { AuthProvider, useAuth } from './lib/auth';
+import { AuthProvider, getRoleRoute, useAuth } from './lib/auth';
 import { initials } from './lib/format';
 import { useNotifications } from './lib/queries';
 import { Login } from './pages/login';
@@ -203,6 +203,25 @@ function NotFound() {
   );
 }
 
+function RoleWorkspaceUnavailable() {
+  const { user, logout } = useAuth();
+  const role = user?.role_slug?.replace(/_/g, ' ') ?? 'unknown';
+
+  return (
+    <div className="not-found">
+      <div className="empty-symbol">✓</div>
+      <h1>Signed in</h1>
+      <p>
+        Your {role} account is authenticated, but this portal does not have a workspace for that role yet.
+        Contact an administrator for access.
+      </p>
+      <button type="button" className="button button-primary" onClick={() => void logout()}>
+        Sign out
+      </button>
+    </div>
+  );
+}
+
 function LoadingSplash() {
   return (
     <div className="login-page">
@@ -331,17 +350,11 @@ function RouterRoot() {
       setLocation(location.replace('/admin/exams/', '/teacher/exams/'));
     }
     if (status === 'authenticated') {
-      const role = user?.role_slug;
+      const home = getRoleRoute(user);
       if (location === '/login') {
-        // Redirect based on role
-        if (role === 'admin') setLocation('/admin');
-        else if (role === 'teacher') setLocation('/teacher');
-        else setLocation('/dashboard');
+        setLocation(home);
       } else if (location === '/' || location === '') {
-        // Redirect root based on role
-        if (role === 'admin') setLocation('/admin');
-        else if (role === 'teacher') setLocation('/teacher');
-        else setLocation('/dashboard');
+        setLocation(home);
       }
     }
   }, [status, location, setLocation, user]);
@@ -373,7 +386,7 @@ function RouterRoot() {
    * through to the generic "page not found" screen, which reads as though the
    * exam had been deleted. Send them to their own home instead.
    */
-  const roleHome = isAdmin ? '/admin' : isTeacher ? '/teacher' : isStudent ? '/dashboard' : null;
+  const roleHome = getRoleRoute(user);
   const inOtherRoleArea =
     (isAdmin && location.startsWith('/teacher')) ||
     (isTeacher && location.startsWith('/admin')) ||
@@ -502,7 +515,7 @@ function RouterRoot() {
     );
   }
 
-  return <NotFound />;
+  return <RoleWorkspaceUnavailable />;
 }
 
 function App() {

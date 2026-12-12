@@ -5,7 +5,7 @@
  * `ofijan-backend/routes/api/v1/*.php` (see AUDIT.md for the full matrix).
  * No endpoint here is invented, and no function invents response fields.
  */
-import { ApiError, apiRequest, apiBlob } from './api';
+import { ApiError, apiRequest, apiBlob, API_ROOT_DIRECT } from './api';
 import { userDepartmentId } from './userDepartments';
 import type {
   AdminDepartmentRow,
@@ -91,7 +91,7 @@ function toQuery(filters?: AdminResultsFilters): Record<string, QueryValue> {
 // ---------------------------------------------------------------------------
 
 export const authApi = {
-  /** POST /v1/login — throttled 5/min by the backend. Student-only. */
+  /** POST /v1/login — role-based sign-in for all active account types. */
   async login(email: string, password: string): Promise<LoginResponse> {
     const envelope = await apiRequest<Envelope<LoginResponse>>('/v1/login', {
       method: 'POST',
@@ -101,12 +101,13 @@ export const authApi = {
     return unwrap(envelope, 'Sign-in failed.');
   },
 
-  /** POST /v1/staff-login — throttled 5/min. For admin, teacher, encoder, promoter roles. */
+  /** POST /v1/staff-login — staff roles use this endpoint. */
   async staffLogin(email: string, password: string): Promise<LoginResponse> {
     const envelope = await apiRequest<Envelope<LoginResponse>>('/v1/staff-login', {
       method: 'POST',
       body: { email, password },
       skipAuth: true,
+      baseUrl: API_ROOT_DIRECT,
     });
     return unwrap(envelope, 'Staff sign-in failed.');
   },

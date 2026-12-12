@@ -49,12 +49,8 @@ function cacheUser(user: User | null): void {
   }
 }
 
-/**
- * Role-based routing support.
- * The portal now supports student, teacher, and admin roles.
- * Each role has its own dashboard and routing tree.
- */
-function getRoleRoute(user: Pick<User, 'role_slug'> | null): string {
+/** Resolve the post-login home for supported roles without granting other roles access. */
+export function getRoleRoute(user: Pick<User, 'role_slug'> | null): string {
   switch (user?.role_slug) {
     case 'admin':
       return '/admin';
@@ -63,7 +59,7 @@ function getRoleRoute(user: Pick<User, 'role_slug'> | null): string {
     case 'student':
       return '/dashboard';
     default:
-      return '/login';
+      return '/access';
   }
 }
 

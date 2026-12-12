@@ -20,17 +20,16 @@ export function Login() {
     setError('');
     clearNotice();
     try {
-      // Try student login first
       await login(email.trim(), password);
     } catch (err) {
       if (err instanceof ApiError) {
-        // If student login fails with 403 (wrong role), try staff login
-        if (err.status === 403 && err.message.includes('student')) {
+        // The student endpoint rejects staff roles. Try the staff endpoint
+        // before showing an error so admin/teacher accounts can sign in.
+        if (err.status === 403) {
           try {
             const result = await authApi.staffLogin(email.trim(), password);
-            // Persist the staff token BEFORE fetching the profile: /v1/profile
-            // is auth:sanctum, so reading it with the old (or absent) token
-            // 401s and signs the member straight back out.
+            // Persist the staff token before reading the profile: /v1/profile
+            // is auth:sanctum and needs the new token.
             localStorage.setItem('ofijan.student.token.v1', result.token);
             const profile = await authApi.profile();
             localStorage.setItem('ofijan.student.user.v1', JSON.stringify(profile));
@@ -50,8 +49,10 @@ export function Login() {
             } else {
               setError('Sign-in failed. Please try again.');
             }
+            return;
           }
-        } else if (err.status === 401) {
+        }
+        if (err.status === 401) {
           setError('Incorrect email or password.');
         } else if (err.status === 403) {
           setError(err.message);

@@ -8,18 +8,18 @@
  *  - request cancellation and timeouts work the same everywhere.
  *
  * The backend contract was verified against the Ofijan backend repository
- * (routes/api/v1/*.php) and the live API at https://instructor.ofijan.com/.
+ * (routes/api/v1/*.php) and the live API at https://2019api.ofijan.com/.
  */
 
 /** Production backend. Override with VITE_API_BASE_URL when needed. */
-export const DEFAULT_API_BASE_URL = 'https://instructor.ofijan.com';
+export const DEFAULT_API_BASE_URL = 'https://2019api.ofijan.com';
 
 const RAW_BASE =
   (typeof import.meta.env.VITE_API_BASE_URL === 'string' &&
     import.meta.env.VITE_API_BASE_URL.trim()) ||
   DEFAULT_API_BASE_URL;
 
-/** e.g. https://instructor.ofijan.com (no trailing slash) */
+/** e.g. https://2019api.ofijan.com (no trailing slash) */
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, '');
 
 /** All backend routes live under /api (see ofijan-backend/routes/api.php). */
@@ -239,7 +239,7 @@ async function buildUrl(
   query?: Record<string, QueryValue>,
   baseUrl?: string,
 ): Promise<string> {
-  // e.g. /api/proxy + /v1/login, or https://instructor.ofijan.com/api + /v1/login
+  // e.g. /api/proxy + /v1/login, or https://2019api.ofijan.com/api + /v1/login
   const root = baseUrl || (await resolveApiRoot());
   const url = `${root}${path.startsWith('/') ? path : `/${path}`}`;
   if (!query) return url;

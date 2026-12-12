@@ -2,7 +2,7 @@
 // This solves CORS issues when deployed on Vercel
 
 export default async function handler(req, res) {
-  const PROXY_TARGET = process.env.PROXY_TARGET || 'https://instructor.ofijan.com';
+  const PROXY_TARGET = process.env.PROXY_TARGET || 'https://2019api.ofijan.com';
 
   // Enable CORS
   res.setHeader('Access-Control-Allow-Origin', '*');

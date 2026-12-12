@@ -6,8 +6,8 @@
 
 # Test info
 
-- Name: login.spec.ts >> staff login fallback uses the same-origin proxy and opens the admin area
-- Location: e2e\login.spec.ts:17:1
+- Name: login.spec.ts >> active admin can sign in through the local API
+- Location: e2e\login.spec.ts:6:1
 
 # Error details
 
