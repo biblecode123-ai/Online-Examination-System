@@ -40,9 +40,6 @@ app.use(cors({
   credentials: true,
 }));
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
 // Proxy all /api requests to production backend
 const PROXY_TARGET = process.env.PROXY_TARGET || 'https://instructor.ofijan.com';
 
@@ -50,7 +47,7 @@ app.use('/api', createProxyMiddleware({
   target: PROXY_TARGET,
   changeOrigin: true,
   pathRewrite: {
-    '^/api': '/api',
+    '^/': '/api/',
   },
   on: {
     proxyReq: (proxyReq, req) => {
@@ -84,6 +81,9 @@ app.use('/api', createProxyMiddleware({
     },
   },
 }));
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Health check route (not proxied)
 app.use(router);

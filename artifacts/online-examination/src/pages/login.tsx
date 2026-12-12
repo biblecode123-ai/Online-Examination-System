@@ -40,6 +40,8 @@ export function Login() {
             if (staffErr instanceof ApiError) {
               if (staffErr.status === 401) setError('Incorrect email or password.');
               else if (staffErr.status === 403) setError(staffErr.message);
+              else if (staffErr.status === 405)
+                setError('Staff sign-in is not enabled on the examination server. Please contact your administrator.');
               else if (staffErr.isRateLimited)
                 setError('Too many sign-in attempts. Please wait a minute and try again.');
               else if (staffErr.kind === 'network' || staffErr.kind === 'timeout')
